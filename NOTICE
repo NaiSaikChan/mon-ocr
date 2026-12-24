@@ -1,0 +1,12 @@
+mon-ocr
+Copyright 2026 NaiSaikChan and contributors
+
+This project includes code adapted from:
+
+- Surya (https://github.com/datalab-to/surya), Datalab, Apache License 2.0:
+  the image resizing in `fitted_size` (monocr/data.py, mon_ocr.py).
+- Hugging Face Transformers (https://github.com/huggingface/transformers), Apache License 2.0:
+  monocr/kernel.py is a changed version of `torch_chunk_gated_delta_rule`.
+
+Fonts in input/fonts are not covered by the Apache License; see input/fonts/README.md.
+Model weights are not part of this repository; see "License" in README.md.

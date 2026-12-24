@@ -1,0 +1,59 @@
+# Mon OCR: every setting is in this file.
+# "auto" uses what `./mon bench` measured and chose on this machine.
+
+[model]
+base = "datalab-to/surya-ocr-2.5"
+revision = "4b3f4752bd4d40680afdf756f8fced3b3b55e714"   # fixed model version
+dtype = "auto"            # auto | bfloat16 | float32
+kernel = "auto"           # auto | matmul | torch  (how linear attention is computed)
+
+[text]
+val = 0.1                 # share of paragraphs kept for validation (never trained on)
+test = 0.1
+min_chars = 2
+max_chars = 2000
+
+# ---------------------------------------------------------------- stage 1: lines
+[line.render]
+train = 20000
+val = 64
+test = 300
+# where a line comes from: word runs / syllable spans / random syllables / single words
+mix = [0.45, 0.2, 0.25, 0.1]
+font_px = [18, 90]
+
+[line.train]
+lr = 2e-4
+epochs = 1.0
+batch = "auto"            # images per GPU pass; a number overrides what bench chose
+samples_per_step = 16     # images per weight update
+eval_every = 250          # step
+save_every = 50
+max_new_tokens = 256
+
+# ---------------------------------------------------------------- stage 2: paragraphs
+[paragraph.render]
+train = 6000
+val = 24
+test = 100
+chars = [60, 350]
+width_em = [12, 30]
+font_px = [20, 38]
+random_share = 0.25
+
+[paragraph.train]
+start_from = "line"       # continue from the best adapter of stage 1
+extra_line_share = 0.3    # mix in lines so that reading them is not forgotten
+lr = 1e-4
+epochs = 1.0
+batch = "auto"
+samples_per_step = 8
+eval_every = 250
+save_every = 50
+max_new_tokens = 700
+
+[lora]
+r = 32
+alpha = 64
+dropout = 0.05
+vision = false            # true: also train the vision encoder

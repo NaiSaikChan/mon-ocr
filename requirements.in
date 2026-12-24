@@ -1,0 +1,11 @@
+torch==2.15.0
+torchvision
+transformers==5.17.0
+peft==0.22.0
+safetensors
+numpy
+pillow==13.0.0
+uharfbuzz==0.57.0
+fonttools
+rapidfuzz
+huggingface_hub

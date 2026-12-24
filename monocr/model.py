@@ -1,0 +1,133 @@
+"""Load Surya OCR 2.5 (with a LoRA adapter), compute the loss, and read images."""
+
+from __future__ import annotations
+
+import sys
+import warnings
+from pathlib import Path
+
+import torch
+from transformers import AutoModelForImageTextToText, AutoProcessor
+from transformers.utils import logging as hf_logging
+
+from . import kernel as kernels
+from .config import RUNS, rel
+from .data import EOS_ID, load_image, prompt_text
+
+hf_logging.set_verbosity_error()
+hf_logging.disable_progress_bar()
+warnings.filterwarnings("ignore", message="Could not find a config file")
+
+# Attention, linear attention and MLP projections of the language model / the vision encoder.
+LM_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj_qkv", "in_proj_z", "in_proj_b", "in_proj_a",
+              "out_proj", "gate_proj", "up_proj", "down_proj"]
+VISION_TARGETS = ["qkv", "proj", "linear_fc1", "linear_fc2"]
+
+
+def pick_device() -> str:
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def load_processor(cfg: dict):
+    return AutoProcessor.from_pretrained(cfg["model"]["base"], revision=cfg["model"]["revision"])
+
+
+def load_base(cfg: dict, rt: dict, device: str):
+    """The frozen base model. LoRA weights added later stay float32 whatever `dtype` is."""
+    kernels.use(rt["kernel"])
+    model = AutoModelForImageTextToText.from_pretrained(cfg["model"]["base"], revision=cfg["model"]["revision"],
+                                                        dtype=getattr(torch, rt["dtype"]))
+    return model.to(device)
+
+
+def add_lora(model, cfg: dict, adapter: Path | None = None, train: bool = True):
+    """A new LoRA adapter, or a saved one."""
+    from peft import LoraConfig, PeftModel, get_peft_model
+    if adapter:
+        model = PeftModel.from_pretrained(model, str(adapter), is_trainable=train)
+    else:
+        lo = cfg["lora"]
+        scope = r"model\.(language_model|visual)" if lo["vision"] else r"model\.language_model"
+        names = "|".join(LM_TARGETS + (VISION_TARGETS if lo["vision"] else []))
+        model = get_peft_model(model, LoraConfig(r=lo["r"], lora_alpha=lo["alpha"], lora_dropout=lo["dropout"],
+                                                 target_modules=rf"{scope}\..*\.({names})$"))
+    return model
+
+
+def inner(model):
+    """The Qwen3_5ForConditionalGeneration inside a PEFT wrapper."""
+    return model.get_base_model() if hasattr(model, "get_base_model") else model
+
+
+def token_losses(model, inputs: dict, where: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Cross entropy of each label token.
+
+    The 88k-way output layer runs only at label positions; running it for image and prompt tokens as
+    well (the default) would take gigabytes that a Mac does not have to spare.
+    """
+    net = inner(model)
+    hidden = net.model(**inputs, use_cache=False).last_hidden_state
+    hidden = hidden.flatten(0, 1).index_select(0, where)
+    return torch.nn.functional.cross_entropy(net.lm_head(hidden).float(), labels, reduction="none")
+
+
+def to_device(batch, device: str):
+    inputs, where, labels = batch
+    return {k: v.to(device) for k, v in inputs.items()}, where.to(device), labels.to(device)
+
+
+@torch.no_grad()
+def read_images(model, processor, recs: list[dict], batch: int, max_new_tokens: int, progress: bool = False) -> list[str]:
+    """OCR output (HTML) for each record, greedy decoding, longest first so memory problems show at once."""
+    tok = processor.tokenizer
+    order = sorted(range(len(recs)), key=lambda i: -recs[i].get("tokens", 0))
+    outs: list[str] = [""] * len(recs)
+    was_training, side = model.training, tok.padding_side
+    model.eval()
+    tok.padding_side = "left"
+    try:
+        for start in range(0, len(order), batch):
+            idx = order[start:start + batch]
+            enc = processor(text=[prompt_text(processor, recs[i]["prompt"]) for i in idx],
+                            images=[load_image(recs[i]["image_path"]) for i in idx],
+                            return_tensors="pt", padding=True).to(model.device)
+            gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True,
+                                 eos_token_id=EOS_ID, pad_token_id=tok.pad_token_id)
+            for i, ids in zip(idx, gen[:, enc["input_ids"].shape[1]:].tolist()):
+                ids = ids[:ids.index(EOS_ID)] if EOS_ID in ids else ids
+                outs[i] = tok.decode(ids, skip_special_tokens=False)
+            if progress:
+                print(f"\r  {min(start + batch, len(order))}/{len(order)}", end="", flush=True)
+        if progress:
+            print()
+    finally:
+        tok.padding_side = side
+        model.train(was_training)
+    return outs
+
+
+def free_memory(device: str):
+    if device == "mps":
+        torch.mps.empty_cache()
+    elif device == "cuda":
+        torch.cuda.empty_cache()
+
+
+def memory_gb(device: str) -> tuple[float, float]:
+    """(GPU memory held now, limit macOS recommends)."""
+    if device == "mps":
+        return torch.mps.driver_allocated_memory() / 2**30, torch.mps.recommended_max_memory() / 2**30
+    return 0.0, 0.0
+
+
+def is_oom(e: BaseException) -> bool:
+    return isinstance(e, torch.OutOfMemoryError) or "out of memory" in str(e).lower()
+
+
+def best_adapter(stage: str) -> Path:
+    path = RUNS / stage / "best"
+    if not (path / "adapter_config.json").exists():
+        sys.exit(f"❌ {rel(path)} does not exist yet: let `./mon train {stage}` finish first")
+    return path

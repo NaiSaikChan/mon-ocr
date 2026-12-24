@@ -1,0 +1,14 @@
+#!/bin/bash
+# Entry point of every command, for example: ./mon status
+cd "$(dirname "$0")" || exit 1
+if [ ! -x .venv/bin/python ]; then
+  echo "❌ Run ./setup.sh first"; exit 1
+fi
+# Pillow looks for libfribidi in /usr/local/lib only; Homebrew on Apple Silicon keeps it here.
+export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib:${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}"
+case "${1:-}" in
+  train|bench|eval)
+    # Keep the Mac awake while this runs (the screen may still turn off).
+    command -v caffeinate >/dev/null && caffeinate -ims -w $$ & ;;
+esac
+exec .venv/bin/python -m monocr "$@"

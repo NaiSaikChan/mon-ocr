@@ -1,0 +1,77 @@
+"""Command line: ./mon <command>"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import config
+
+
+def main():
+    try:
+        run()
+    except RuntimeError as e:
+        if "out of memory" not in str(e).lower():
+            raise
+        sys.exit("❌ Out of GPU memory: close other apps. If the image is a full page, crop it to one paragraph or line first")
+
+
+def run():
+    ap = argparse.ArgumentParser(prog="./mon", description="Mon OCR: fine-tune Surya OCR 2.5 on a Mac")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
+    stage = lambda p: p.add_argument("stage", choices=config.STAGES)
+
+    sub.add_parser("status", help="what is done and what to do next")
+    sub.add_parser("doctor", help="check the Mac, the libraries and the GPU results")
+    sub.add_parser("text", help="clean the text, check the tokenizer and the fonts")
+    stage(sub.add_parser("render", help="draw the text as images"))
+    p = sub.add_parser("bench", help="find the fastest settings on this Mac and estimate the time")
+    stage(p)
+    p = sub.add_parser("train", help="train (run the same command again to continue after a stop)")
+    stage(p)
+    p.add_argument("--restart", action="store_true", help="start over (the old run is renamed and kept)")
+    p.add_argument("--max-steps", type=int, default=0, help="stop at this step (for a trial)")
+    p = sub.add_parser("eval", help="measure CER and show the errors on an HTML page")
+    p.add_argument("data", choices=[*config.STAGES, "real"])
+    p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None,
+                   help="which model (base = original Surya)")
+    p.add_argument("--max", type=int, default=0, help="how many images to test")
+    p = sub.add_parser("ocr", help="read cropped images of one line or one paragraph")
+    p.add_argument("images", nargs="+")
+    p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
+    stage(sub.add_parser("merge", help="merge the LoRA adapter into a full model"))
+    a = ap.parse_args()
+    cfg = config.load()
+
+    if a.cmd == "status":
+        from . import status
+        status.main()
+    elif a.cmd == "doctor":
+        from . import doctor
+        doctor.main(cfg)
+    elif a.cmd == "text":
+        from . import prepare
+        prepare.main(cfg)
+    elif a.cmd == "render":
+        from . import render
+        render.main(cfg, a.stage)
+    elif a.cmd == "bench":
+        from . import bench
+        bench.main(cfg, a.stage)
+    elif a.cmd == "train":
+        from . import train
+        train.main(cfg, a.stage, a.restart, a.max_steps)
+    elif a.cmd == "eval":
+        from . import evaluate
+        evaluate.main(cfg, a.data, a.model, a.max)
+    elif a.cmd == "ocr":
+        from . import evaluate
+        evaluate.ocr(cfg, a.images, a.model)
+    elif a.cmd == "merge":
+        from . import evaluate
+        evaluate.merge(cfg, a.stage)
+
+
+if __name__ == "__main__":
+    main()
