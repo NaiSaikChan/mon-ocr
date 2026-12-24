@@ -8,5 +8,6 @@ This project includes code adapted from:
 - Hugging Face Transformers (https://github.com/huggingface/transformers), Apache License 2.0:
   monocr/kernel.py is a changed version of `torch_chunk_gated_delta_rule`.
 
-Fonts in input/fonts are not covered by the Apache License; see input/fonts/README.md.
+The text input/text/MonText4OCR.txt and the fonts in input/fonts are not covered by the Apache License; see README.md and
+input/fonts/README.md.
 Model weights are not part of this repository; see "License" in README.md.

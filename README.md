@@ -37,11 +37,10 @@ Known weak points: bold or decorative headings, faded print, look-alike letters 
 
 ## Read images with the trained model
 
-> **The trained model is not public yet.** The commands in this section work only for accounts with access to [`saikchan/surya-mon-ocr`](https://huggingface.co/saikchan/surya-mon-ocr). Without access, you can [train your own](#train-your-own-model).
+The model is on Hugging Face: [`saikchan/surya-mon-ocr`](https://huggingface.co/saikchan/surya-mon-ocr). The script downloads it (1.4 GB) the first time.
 
 ```bash
 pip install "transformers==5.17.0" torch torchvision pillow
-hf auth login
 python mon_ocr.py line1.png line2.png
 ```
 
@@ -93,11 +92,11 @@ cp configs/published.toml config.toml
 
 | Folder | What goes in | Included |
 |---|---|---|
-| `input/text/` | Mon text as `.txt` (Unicode, UTF-8), one paragraph per line | No, see below |
+| `input/text/` | Mon text as `.txt` (Unicode, UTF-8), one paragraph per line | `MonText4OCR.txt` |
 | `input/fonts/` | `.ttf` or `.otf` fonts that support Mon | Four fonts |
 | `input/real/` | Test images with their true text: `0001.png` and `0001.txt` | No |
 
-To start with the Mon Wikipedia as training text:
+The included text is small (about 23,000 characters). To add the Mon Wikipedia:
 
 ```bash
 uv pip install --python .venv/bin/python pyarrow
@@ -141,7 +140,7 @@ The merged model also works with the standalone script: `python mon_ocr.py --mod
 
 All settings are in [`config.toml`](config.toml). The settings of the published model are in [`configs/published.toml`](configs/published.toml).
 
-You cannot reproduce the published model exactly from this repository. It was also trained on a small Mon text collection and eight fonts that are not included, because their licenses do not clearly allow sharing.
+You cannot reproduce the published model exactly from this repository. It was also trained with eight fonts that are not included, because their license does not clearly allow sharing, and its Wikipedia text was prepared slightly differently.
 
 ## Spelling in the output
 
@@ -178,6 +177,7 @@ Testing, corrections and code are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 ## License
 
 - **Code:** [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for adapted code.
+- **Text:** `input/text/MonText4OCR.txt` is shared with permission. It is not covered by the Apache License.
 - **Fonts:** SIL Open Font License 1.1. See [input/fonts](input/fonts/README.md).
 - **Models:** Surya OCR 2.5 and every model fine-tuned from it are under Datalab's [modified OpenRAIL-M license](https://huggingface.co/datalab-to/surya-ocr-2.5/blob/main/LICENSE), not the Apache License. They are free for research, personal use, and organizations under $5 million in revenue and funding, and may not be used to compete with Datalab. Read the license for the exact terms.
 

@@ -8,6 +8,7 @@ input/text/*
 input/real/*
 input/fonts/*
 !input/**/.gitkeep
+!input/text/MonText4OCR.txt
 !input/fonts/README.md
 !input/fonts/OFL.txt
 !input/fonts/Padauk-*.ttf
