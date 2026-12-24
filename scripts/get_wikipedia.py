@@ -4,7 +4,8 @@
 
 The text is by Wikipedia's authors, under CC BY-SA. Short lines and lines with
 little Mon are left out, and so are lines with letters in an impossible order (typing errors), which
-fonts draw with a dotted circle. င is written as ၚ (most fonts draw both the same), so that one shape has one label.
+fonts draw with a dotted circle. NGA (U+1004) is written as Mon NGA (U+105A), because most fonts draw both the
+same, so that one shape has one label.
 """
 
 import sys

@@ -51,13 +51,13 @@ def normalize(text: str) -> str:
     text = text.translate(_INVISIBLE)
     # U+1025 + U+102E is the decomposed spelling of U+1026.
     text = text.replace("ဦ", "ဦ")
-    # Medial ha is stored before asat (ဒှ် not ဒ်ှ); NFC does not reorder these two.
+    # Medial ha is stored before asat (U+103E, then U+103A); NFC does not reorder these two.
     text = text.replace("်ှ", "ှ်")
-    # The same mark typed twice (ဂှ််, ိိ) is always a typing error.
+    # The same mark typed twice in a row is always a typing error.
     text = _DOUBLE_MARK.sub(r"\1", text)
     # Markdown bold/italic markers left over from copied documents.
     text = text.replace("**", "").replace("__", "")
-    # Mon JHA is one letter: ဇ + medial ya is its look-alike spelling.
+    # Mon JHA (U+105B) is one letter: JA + medial YA is its look-alike spelling.
     text = text.replace("ဇျ", "ၛ")
     text = fix_wa_zero(text)
     text = _SPACES.sub(" ", text)
@@ -75,12 +75,14 @@ def _is_myanmar_letter_or_mark(c: str) -> bool:
 
 
 def fix_wa_zero(text: str) -> str:
-    """ဝ (letter WA) and ၀ (digit ZERO) look the same: decide from the neighbours.
+    """The letter WA (U+101D) and the digit ZERO (U+1040) look the same: decide from the neighbours.
 
-    * followed by a vowel sign / medial / asat  -> ဝ (a letter carries marks, a digit never does)
-    * next to a digit ၁-၉ (through other ဝ/၀)  -> ၀  (၂ဝ၁၂ -> ၂၀၁၂, (၆ဝ) -> (၆၀))
-    * next to a Myanmar letter or mark          -> ဝ  (ပ၀ါ -> ပဝါ)
-    * otherwise (a lone ၀ in brackets, ...)     -> unchanged
+    * followed by a vowel sign / medial / asat    -> WA (a letter carries marks, a digit never does)
+    * next to a digit 1-9 (through other WA/ZERO) -> ZERO
+    * next to a Myanmar letter or mark            -> WA
+    * otherwise (alone in brackets, ...)          -> unchanged
+
+    tests/test_text.py has an example of each change.
     """
     if _WA not in text and _ZERO not in text:
         return text

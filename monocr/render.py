@@ -38,7 +38,7 @@ def cut_syllables(text: str, max_chars: int) -> str:
     return out.strip()
 
 
-# Every Mon consonant, also those the text rarely has. ဈ is left out: Mon writes ၛ.
+# Every Mon consonant, also those the text rarely has. U+1008 (JHA) is left out: Mon writes U+105B.
 CONSONANTS = [chr(c) for c in (*range(0x1000, 0x1022), *range(0x105A, 0x105E)) if c != 0x1008]
 
 
@@ -49,7 +49,7 @@ def is_consonant(c: str) -> bool:
 def random_syllable_text(rng: random.Random, n: int) -> str:
     """Syllables of the text in random order, so there is nothing to memorize.
 
-    The text is small, so a third of them get another first consonant (တုဲ -> ကုဲ): that covers
+    The text is small, so a third of them get another first consonant (TA -> KA): that covers
     letter + vowel + final combinations the text itself does not contain.
     """
     out = []
@@ -258,7 +258,7 @@ def augment(img: Image.Image, rng: random.Random, font_px: int, bg) -> tuple[Ima
 
 def init_worker(stage: str, split: str, cfg: dict, lines: list[str], train_lines: list[str], fonts: list[dict]):
     # Unique syllables, so a rare one is drawn as often as a common one. Digits are left out:
-    # a ၀ dropped between letters would be wrong (numbers still come from the real text).
+    # a zero dropped between letters would be wrong (numbers still come from the real text).
     inv = sorted({s for line in train_lines for w in line.split(" ") for s in syllables(w)
                   if not all("\u1040" <= c <= "\u1049" or c.isdigit() for c in s)})
     held_out = split != "train"  # val/test: only real text the model has not seen
@@ -290,7 +290,7 @@ def make_sample(i: int):
     rng = random.Random(f"{stage}/{split}/{i}")
     for _ in range(20):
         source, text = (line_text if stage == "line" else paragraph_text)(rng, G["lines"])
-        # Cutting and joining makes new neighbours (ဝ/၀, ဇ+ျ): normalize the final text again.
+        # Cutting and joining makes new neighbours (WA/ZERO, JA + medial YA): normalize the final text again.
         text = normalize(text)
         spec = pick_font(rng, text) if text else None
         if spec:
