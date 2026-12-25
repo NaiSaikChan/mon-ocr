@@ -41,7 +41,7 @@ class FeedbackTest(unittest.TestCase):
     def test_changes_are_whole_syllables(self):
         self.assertEqual([c for c in feedback.changes("ကၠာ သင်", "ကၠာ သၚ်") if c[0] != "equal"], [("replace", "သင်", "သၚ်")])
         self.assertEqual(feedback.changes_html("က <b>", "က <i>"), "က &lt;<del>b</del><ins>i</ins>&gt;")
-        self.assertEqual(feedback.changes_html("သင် သၚ်", "သင် သၚ်"), "သ<u>င်</u> သၚ်")  # the two look the same in print
+        self.assertEqual(feedback.changes_html("သင် သၚ် မင်း", "သင် သၚ် မင်း"), "သ<u>င်</u> သၚ် မင်း")  # the two look the same in print
 
     def test_only_checked_pages_are_used_and_every_fifth_is_for_testing(self):
         for n in range(11):

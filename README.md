@@ -188,7 +188,8 @@ You cannot reproduce the published model exactly from this repository. It was al
 
 ## Spelling in the output
 
-- `င` is written as `ၚ`, because most fonts draw both the same.
+- `င` is mostly written as `ၚ`, because fonts draw `င်` and `ၚ်` the same. With a tone mark (`င့်`, `င်း`) the word is Burmese, so there it is always `င`.
+- A space is added where Mon or Burmese letters touch a bracket or an English word: `မန်(Mon)ဂှ်` becomes `မန် (Mon) ဂှ်`.
 - Look-alikes `ဝ` (letter) and `၀` (digit) are chosen from their neighbours.
 - Line breaks inside a paragraph are mostly not kept.
 

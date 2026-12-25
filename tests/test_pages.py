@@ -22,6 +22,11 @@ class PageTest(unittest.TestCase):
         self.assertEqual(page_target('"က" <ခ>'), "<p>“က” &lt;ခ&gt;</p>")
         self.assertEqual(bare(page_target('"က" - ခ')), bare("<p>“က”</p><p>– ခ</p>"))
 
+    def test_standalone_reader_follows_the_same_rules(self):
+        from mon_ocr import plain_page
+        for t in ("<p>မၚ်းသည်(verb)ဂှ်<br>ဗီုရုပ်PHOTOဒး</p><p>ဍုၚ်မန် ၁(က)။</p>", "<p>ကဲာB2ဂှ်</p>"):
+            self.assertEqual(plain_page(t), to_text(t))
+
     def test_token_budget(self):
         recs = [{"tokens": 100 + (i * 37) % 900, "i": i} for i in range(503)]
         plan = plan_batches(recs, 24, "a", 3000)

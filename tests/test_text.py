@@ -17,6 +17,26 @@ class TextTest(unittest.TestCase):
         self.assertEqual(normalize("ဒ်ှ"), "ဒှ်")
         self.assertEqual(normalize("ဂှ််"), "ဂှ်")
 
+    def test_final_nga_with_a_tone_mark_is_burmese(self):
+        for wrong, right in {"မၚ်းသည်": "မင်းသည်", "ခွၚ့်": "ခွင့်", "ခွၚ့်": "ခွင့်", "ကျောၚ်း": "ကျောင်း"}.items():
+            self.assertEqual(normalize(wrong), normalize(right))
+            self.assertNotIn("ၚ", normalize(wrong))
+        for mon in ("ဍုၚ်မန်", "မ္ၚး", "ဇ္ၚး", "ဗ္ၚ"):  # no asat, or no tone mark
+            self.assertEqual(normalize(mon), mon)
+
+    def test_space_beside_brackets_and_english(self):
+        for wrong, right in {
+            "သၟာဆတ္တာ(သၟာခေပ်သော်)ဂှ်": "သၟာဆတ္တာ (သၟာခေပ်သော်) ဂှ်",
+            "ဗီုရုပ်PHOTOဒးဒးရးရးမွဲဗီု": "ဗီုရုပ် PHOTO ဒးဒးရးရးမွဲဗီု",
+            "ကြိယာ(verb)မန်": "ကြိယာ (verb) မန်",
+            "ပါဠိ(၃)ဝါ": "ပါဠိ (၃) ဝါ",
+            "ဂကောံB2ဂှ်": "ဂကောံ B2 ဂှ်",
+        }.items():
+            self.assertEqual(normalize(wrong), right)
+            self.assertEqual(normalize(right), right)
+        for same in ("(မန်)။", "၁(က)", "“(မန်)”", "OK။", "word(s)", "(က)၊ (ခ)", "မန်-English"):
+            self.assertEqual(normalize(same), same)
+
     def test_vowel_au_marks_mon_text(self):
         self.assertTrue(has_mon_specific("ကဵု"))
         self.assertFalse(has_mon_specific("ကို"))

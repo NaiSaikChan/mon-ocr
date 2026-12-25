@@ -53,8 +53,9 @@ def changes(read: str, right: str) -> list[tuple[str, str, str]]:
 
 
 def changes_html(read: str, right: str) -> str:
-    """The corrected text with its changes marked. Burmese NGA + asat is underlined, because fonts draw it like Mon NGA."""
-    mark = lambda s: html.escape(s).replace("င်", "<u>င်</u>")
+    """The corrected text with its changes marked. Burmese NGA + asat is underlined, because fonts draw it like Mon NGA.
+    With a tone mark it is certain to be Burmese (text.burmese_nga), so there is nothing to check."""
+    mark = lambda s: re.sub("(\u1004\u103a)(?!\u1038)", r"<u>\1</u>", html.escape(s))
     show = lambda s: mark(s).replace("\n", "↵\n")
     out = []
     for kind, old, new in changes(read, right):
@@ -87,11 +88,12 @@ def overlap(text: str, tests: dict[str, set[str]]) -> str:
 # --------------------------------------------------------------------------- storage
 
 def entries() -> list[dict]:
-    """Every page in input/feedback/, with its corrected text."""
+    """Every page in input/feedback/, with its corrected text, both by the spelling rules of today."""
     out = []
     for f in sorted(FOLDER.glob("*.json")):
         e = json.loads(f.read_text(encoding="utf-8"))
-        out.append({**e, "text": f.with_suffix(".txt").read_text(encoding="utf-8").rstrip("\n")})
+        text = f.with_suffix(".txt").read_text(encoding="utf-8")
+        out.append({**e, "read": clean_text(e["read"]), "text": clean_text(text)})
     return out
 
 

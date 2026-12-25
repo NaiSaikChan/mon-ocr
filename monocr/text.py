@@ -61,6 +61,7 @@ def normalize(text: str) -> str:
     # Mon JHA (U+105B) is one letter: JA + medial YA is its look-alike spelling.
     text = text.replace("ဇျ", "ၛ")
     text = fix_wa_zero(text)
+    text = spacing(burmese_nga(text))
     text = _SPACES.sub(" ", text)
     return text.strip()
 
@@ -68,6 +69,29 @@ def normalize(text: str) -> str:
 def tidy(text: str) -> str:
     """One order for vowel signs that look the same either way (AI after AA, not before), and a plain hyphen."""
     return text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
+
+
+def burmese_nga(text: str) -> str:
+    """NGA with asat and a tone mark is always Burmese: Mon spelling has no dot below or visarga after a final NGA.
+
+    Fonts draw the Mon letter (U+105A) and the Burmese one (U+1004) the same there, so a reader cannot see the
+    difference. Without a tone mark nothing shows which language it is, and the letter stays as it was read.
+    """
+    return re.sub("\u105a(?=\u1037\u103a|\u103a[\u1037\u1038])", "\u1004", text)
+
+
+# Letters and the signs written on them: everything in the Myanmar block except digits, ၊ and ။
+_LETTER = r"[\u1000-\u103f\u104c-\u108f\u109a-\u109f]"
+_LATIN = r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f]"
+_TOUCHING = re.compile(rf"(?<={_LETTER})(?=\(|{_LATIN})|(?<=\))(?={_LETTER})|({_LATIN}[0-9]*)(?={_LETTER})")
+
+
+def spacing(text: str) -> str:
+    """One space between Mon or Burmese letters and a bracket or an English word that touches them.
+
+    Digits and punctuation stay attached: ၁(က), (၁)။
+    """
+    return _TOUCHING.sub(lambda m: (m[1] or "") + " ", text)
 
 
 def clean_text(text: str) -> str:

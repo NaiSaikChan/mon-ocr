@@ -22,8 +22,9 @@ PAGE_TOKENS = 4600  # longest output for a whole page
 
 
 def plain(s: str) -> str:
+    """Text of a label or of the model's output, by the same spelling rules, so that these are not counted as errors."""
     s = re.sub(r"<br\s*/?>|</p>\s*<p>", " ", s)
-    return " ".join(html.unescape(_TAG.sub("", s)).split())
+    return " ".join(normalize(html.unescape(_TAG.sub("", s))).split())
 
 
 def score(preds: list[str], recs: list[dict]) -> dict:

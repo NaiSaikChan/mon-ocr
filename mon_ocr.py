@@ -51,9 +51,19 @@ def plain_page(text):
     return tidy(re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip())
 
 
+LETTER = r"[\u1000-\u103f\u104c-\u108f\u109a-\u109f]"  # Myanmar script without digits and punctuation
+LATIN = r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f]"
+
+
 def tidy(text):
-    """One spelling for marks that look the same in either order, and a plain hyphen."""
-    return text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
+    """Spelling rules that do not depend on the picture. The same as in monocr/text.py."""
+    # One order for marks that look the same in either order, and a plain hyphen.
+    text = text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
+    # A final NGA with a tone mark is Burmese: the Mon letter looks the same there but never has one.
+    text = re.sub("\u105a(?=\u1037\u103a|\u103a[\u1037\u1038])", "\u1004", text)
+    # One space between Mon or Burmese letters and a bracket or an English word that touches them.
+    return re.sub(rf"(?<={LETTER})(?=\(|{LATIN})|(?<=\))(?={LETTER})|({LATIN}[0-9]*)(?={LETTER})",
+                  lambda m: (m[1] or "") + " ", text)
 
 
 class MonOCR:
