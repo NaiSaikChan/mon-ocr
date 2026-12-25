@@ -64,6 +64,11 @@ def normalize(text: str) -> str:
     return text.strip()
 
 
+def tidy(text: str) -> str:
+    """One order for vowel signs that look the same either way (AI after AA, not before), and a plain hyphen."""
+    return text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
+
+
 _WA, _ZERO = "ဝ", "၀"
 _DIGITS_1_9 = set("၁၂၃၄၅၆၇၈၉")
 _MARKS = re.compile(r"[ါ-ှၖ-ၙၞ-ၠၢ-ၤၧ-ၭၱ-ၴႂ-ႍႏႚ-ႝ]")

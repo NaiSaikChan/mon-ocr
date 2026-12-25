@@ -1,5 +1,6 @@
-"""Read cropped images of printed Mon text (one line or one paragraph per image).
+"""Read images of printed Mon text: whole pages, or crops of one line or one paragraph.
 
+    python mon_ocr.py --page page1.png page2.jpg
     python mon_ocr.py line1.png line2.png
     python mon_ocr.py --model /path/to/surya-mon-ocr --json scans/*.png
 
@@ -10,14 +11,18 @@ import argparse
 import html
 import json
 import re
+import sys
 
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 REPO = "saikchan/surya-mon-ocr"
 PROMPT = "OCR this block image to HTML."  # the prompt used in training: do not change it
 EOS_ID = 2  # <|im_end|>
+PAGE_PIXELS = 2_000_000  # small page images are enlarged to about this size, as in training
+PAGE_MAX_UPSCALE = 2.6
+PAGE_MAX_TOKENS = 4600
 
 
 def fitted_size(width, height, max_size=(3072, 2048), min_size=(1792, 28), grid=28):
@@ -35,7 +40,20 @@ def fitted_size(width, height, max_size=(3072, 2048), min_size=(1792, 28), grid=
 
 def plain(text):
     text = re.sub(r"<br\s*/?>|</p>\s*<p>", " ", text)
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split())
+    return tidy(" ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split()))
+
+
+def plain_page(text):
+    """Like `plain`, but keeps line breaks and puts a blank line between paragraphs."""
+    text = re.sub(r"</(p|h\d|div|tr)>", "\n\n", re.sub(r"<br\s*/?>", "\n", text))
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return tidy(re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip())
+
+
+def tidy(text):
+    """One spelling for marks that look the same in either order, and a plain hyphen."""
+    return text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
 
 
 class MonOCR:
@@ -48,8 +66,28 @@ class MonOCR:
 
     @torch.inference_mode()
     def read(self, image, max_new_tokens=700):
-        """`image` is a path or a PIL image. Returns the text."""
-        img = (image if isinstance(image, Image.Image) else Image.open(image)).convert("RGB")
+        """Read one line or one paragraph. `image` is a path or a PIL image. Returns the text."""
+        return plain(self._generate(self._open(image), max_new_tokens)[0])
+
+    @torch.inference_mode()
+    def read_page(self, image, max_new_tokens=PAGE_MAX_TOKENS):
+        """Read a whole page, column by column. Returns the text with a blank line between paragraphs."""
+        img = self._open(image)
+        k = min(PAGE_MAX_UPSCALE, (PAGE_PIXELS / (img.width * img.height)) ** 0.5)
+        if k > 1:
+            img = img.resize((round(img.width * k), round(img.height * k)), Image.Resampling.LANCZOS)
+        text, finished = self._generate(img, max_new_tokens)
+        if not finished:
+            print("warning: stopped at the length limit, so the text may be cut off or repeated", file=sys.stderr)
+        return plain_page(text)
+
+    @staticmethod
+    def _open(image):
+        img = image if isinstance(image, Image.Image) else Image.open(image)
+        return ImageOps.exif_transpose(img).convert("RGB")  # phone photos can be stored sideways
+
+    def _generate(self, img, max_new_tokens):
+        """Returns the raw model output (HTML) and whether the model finished by itself."""
         size = fitted_size(*img.size)
         if img.size != size:
             img = img.resize(size, Image.Resampling.LANCZOS)
@@ -59,18 +97,20 @@ class MonOCR:
         out = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, eos_token_id=EOS_ID,
                                   pad_token_id=self.processor.tokenizer.pad_token_id)
         ids = out[0, inputs["input_ids"].shape[1]:].tolist()
-        ids = ids[:ids.index(EOS_ID)] if EOS_ID in ids else ids
-        return plain(self.processor.tokenizer.decode(ids, skip_special_tokens=False))
+        finished = EOS_ID in ids
+        ids = ids[:ids.index(EOS_ID)] if finished else ids
+        return self.processor.tokenizer.decode(ids, skip_special_tokens=False), finished
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("images", nargs="+")
+    ap.add_argument("--page", action="store_true", help="the images are whole pages, not cropped lines or paragraphs")
     ap.add_argument("--model", default=REPO, help="Hub repo or a local folder")
     ap.add_argument("--device", choices=["cuda", "mps", "cpu"])
     ap.add_argument("--json", action="store_true", help="one JSON object per line")
     args = ap.parse_args()
     ocr = MonOCR(args.model, args.device)
     for path in args.images:
-        text = ocr.read(path)
+        text = ocr.read_page(path) if args.page else ocr.read(path)
         print(json.dumps({"image": path, "text": text}, ensure_ascii=False) if args.json else f"{path}\n{text}\n", flush=True)

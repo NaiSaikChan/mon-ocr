@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import random
 import re
 import sys
 from collections import Counter, defaultdict
@@ -14,9 +15,10 @@ from PIL import Image
 from rapidfuzz.distance import Levenshtein
 
 from .config import IMAGES, INPUT, REPORTS, RUNS, STAGES, rel, runtime, write_json
-from .text import BLOCK_PROMPT, normalize, to_block_target
+from .text import BLOCK_PROMPT, normalize, tidy, to_block_target
 
 _TAG = re.compile(r"<[^>]+>")
+PAGE_TOKENS = 4600  # longest output for a whole page
 
 
 def plain(s: str) -> str:
@@ -60,6 +62,27 @@ def real_records() -> list[dict]:
     if not recs:
         sys.exit("No pair of image (0001.png) and text (0001.txt) in input/real/ yet")
     return recs
+
+
+def page_records() -> list[dict]:
+    """input/pages/test/NAME.png (or .jpg) with the true text in NAME.txt, a blank line between paragraphs."""
+    from .render_page import page_target, real_pages, up_factor
+    recs = []
+    for img, text in real_pages("test"):
+        with Image.open(img) as im:
+            up = up_factor(*im.size)
+        recs.append({"id": img.stem, "image_path": str(img), "prompt": BLOCK_PROMPT, "target": page_target(text), "up": up})
+    if not recs:
+        sys.exit("No pair of image (page1.png) and text (page1.txt) in input/pages/test/ yet")
+    return recs
+
+
+_SAME = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'", "`": "'", "—": "-", "–": "-", "−": "-"})
+
+
+def bare(s: str) -> str:
+    """For whole pages: no spaces, one kind of quote and dash, one order of marks that look the same."""
+    return "".join(tidy(plain(s)).translate(_SAME).split())
 
 
 def newest_stage() -> str:
@@ -116,22 +139,34 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
     from .data import read_jsonl
     from .model import read_images
     if name is None:
-        name = newest_stage() if data == "real" else data
+        name = newest_stage() if data in ("real", "pages") else data
     if data == "real":
         recs = real_records()[: limit or None]
+    elif data == "pages":
+        recs = page_records()[: limit or None]
     else:
-        f = IMAGES / data / "test.jsonl"
+        source = "page" if data == "final" else data  # both page stages are measured on the same test pages
+        f = IMAGES / source / "test.jsonl"
         if not f.exists():
-            sys.exit(f"Run ./mon render {data} first")
-        recs = read_jsonl(f, limit)
+            sys.exit(f"Run ./mon render {source} first")
+        recs = [r for r in read_jsonl(f) if r.get("task", "page") == "page"]
+        recs = random.Random(0).sample(recs, limit) if limit and len(recs) > limit else recs
     model, processor, rt = load(cfg, name)
-    tokens = 256 if data == "line" else cfg["paragraph"]["train"]["max_new_tokens"]
-    batch = rt["batch"] if data == name or name == "base" and data == "line" else max(1, rt["batch"] // 4)
+    whole = data in ("page", "final", "pages")
+    tokens = PAGE_TOKENS if whole else 256 if data == "line" else cfg["paragraph"]["train"]["max_new_tokens"]
+    batch = 1 if whole else rt["batch"] if data == name or name == "base" and data == "line" else max(1, rt["batch"] // 4)
     print(f"{data} test: {len(recs)} images, model = {name}")
     preds = read_images(model, processor, recs, batch, tokens, progress=True)
     m, conf = score(preds, recs), confusions(preds, recs)
     print(f"CER {m['cer']:.2%}   WER {m['wer']:.2%}   exact {m['exact']:.0%}")
-    if data != "real":
+    if whole:
+        wrong_chars = [Levenshtein.distance(bare(p), bare(r["target"])) for p, r in zip(preds, recs)]
+        m["cer_no_spaces"] = sum(wrong_chars) / max(1, sum(len(bare(r["target"])) for r in recs))
+        print(f"CER without spaces, quotes and dashes of any kind equal: {m['cer_no_spaces']:.2%}")
+        if data == "pages":
+            for r, n in zip(recs, wrong_chars):
+                print(f"  {r['id']:<16} {n / max(1, len(bare(r['target']))):.2%}")
+    if data not in ("real", "pages"):
         by_font = defaultdict(list)
         for p, r in zip(preds, recs):
             by_font[r["font"]].append((p, r))

@@ -10,3 +10,4 @@ These fonts are included unmodified. Each one names the SIL Open Font License 1.
 
 You can put more `.ttf` / `.otf` fonts here. Git ignores them, so they stay on your machine.
 The published model was also trained with eight OngJanehRot fonts. Their metadata says "All Rights Reserved", so they are not included.
+`scripts/get_page_extras.py` adds Noto Sans Myanmar and Noto Serif Myanmar here, and fonts for English words in `input/latin/`.

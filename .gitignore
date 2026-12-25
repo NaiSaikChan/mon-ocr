@@ -1,12 +1,16 @@
 .venv/
 work/
 runs/
+output/
 __pycache__/
 .DS_Store
 # Your own data stays on your machine.
 input/text/*
 input/real/*
 input/fonts/*
+input/latin/
+input/pages/train/*
+input/pages/test/*
 !input/**/.gitkeep
 !input/text/MonText4OCR.txt
 !input/fonts/README.md
@@ -14,3 +18,4 @@ input/fonts/*
 !input/fonts/Padauk-*.ttf
 !input/fonts/Pyidaungsu-2.5_Regular.ttf
 !input/fonts/mm3anonta_1_Update_2013.ttf
+!input/pages/train/page00[13469].*

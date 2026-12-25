@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .config import FONTS_JSON, IMAGES, REPORTS, RUNS, STAGES, WORK, bench_file
+from .config import FONTS_JSON, IMAGES, PAGE_STAGES, REPORTS, RUNS, STAGES, WORK, bench_file
 
 
 def read(path):
@@ -21,8 +21,9 @@ def main():
         log = RUNS / s / "log.jsonl"
         total = read(RUNS / s / "total.json")
         done = bool(last and total and last["step"] >= total)
-        steps += [
-            (f"render {s}", f"{s}: images", (IMAGES / s / "preview.png").exists(), ""),
+        pages = s in PAGE_STAGES
+        rows = [
+            (f"render {s}", f"{s}: images", (IMAGES / s / ("train.jsonl" if pages else "preview.png")).exists(), ""),
             (f"bench {s}", f"{s}: speed test", bool(bench),
              f"batch {bench['choice']['batch']}, ~{bench['hours']:.1f} h" if bench else ""),
             (f"eval {s} --with base", f"{s}: CER of the original model", bool(base), f"CER {base['cer']:.2%}" if base else ""),
@@ -31,6 +32,8 @@ def main():
              + (f", best CER {best['cer']:.2%}" if best else "")),
             (f"eval {s}", f"{s}: CER after training", bool(tuned), f"CER {tuned['cer']:.2%}" if tuned else ""),
         ]
+        # The page stages take their batch size from config.toml, and need no base result to start.
+        steps += [r for r in rows if not (pages and (r[0].startswith("bench") or r[0].endswith("base")))]
     nxt = next((i for i, st in enumerate(steps) if not st[2]), None)
     for i, (cmd, name, ok, note) in enumerate(steps):
         print(f"{'✅' if ok else '👉' if i == nxt else '  '} ./mon {cmd:<28} {name}  {note}")

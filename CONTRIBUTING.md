@@ -7,7 +7,7 @@ Everyone is welcome: Mon readers, testers and programmers. You can write issues 
 - **Report misread images.** Open an issue with the cropped image, the correct text, and what the model read. Please say which font or book it is, if you know.
 - **Check the spelling rules.** They are in `monocr/text.py`, with examples in `tests/test_text.py`.
 - **Suggest text or fonts** that are free to share. The model learns the letter stacks it sees, so varied text matters.
-- **Improve the code.** Good places to start: bold or decorative headings, faded paper, and full-page support.
+- **Improve the code.** Good places to start: bold or decorative headings, faded paper, and tables.
 
 ## Only share what may be shared
 

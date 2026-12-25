@@ -14,11 +14,11 @@ def main():
     except RuntimeError as e:
         if "out of memory" not in str(e).lower():
             raise
-        sys.exit("❌ Out of GPU memory: close other apps. If the image is a full page, crop it to one paragraph or line first")
+        sys.exit("❌ Out of GPU memory: close other apps. If you were reading a full page, crop it to one paragraph or line")
 
 
 def run():
-    ap = argparse.ArgumentParser(prog="./mon", description="Mon OCR: fine-tune Surya OCR 2.5 on a Mac")
+    ap = argparse.ArgumentParser(prog="./mon", description="Mon OCR: fine-tune Surya OCR 2.5")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
     stage = lambda p: p.add_argument("stage", choices=config.STAGES)
 
@@ -27,19 +27,24 @@ def run():
     sub.add_parser("text", help="clean the text, check the tokenizer and the fonts")
     stage(sub.add_parser("render", help="draw the text as images"))
     p = sub.add_parser("bench", help="find the fastest settings on this Mac and estimate the time")
-    stage(p)
+    p.add_argument("stage", choices=[s for s in config.STAGES if s not in config.PAGE_STAGES])
     p = sub.add_parser("train", help="train (run the same command again to continue after a stop)")
     stage(p)
     p.add_argument("--restart", action="store_true", help="start over (the old run is renamed and kept)")
     p.add_argument("--max-steps", type=int, default=0, help="stop at this step (for a trial)")
     p = sub.add_parser("eval", help="measure CER and show the errors on an HTML page")
-    p.add_argument("data", choices=[*config.STAGES, "real"])
+    p.add_argument("data", choices=[*config.STAGES, "real", "pages"],
+                   help="real: input/real, pages: input/pages/test")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None,
                    help="which model (base = original Surya)")
     p.add_argument("--max", type=int, default=0, help="how many images to test")
     p = sub.add_parser("ocr", help="read cropped images of one line or one paragraph")
     p.add_argument("images", nargs="+")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
+    p = sub.add_parser("page", help="read whole pages (one or more columns) into .txt files")
+    p.add_argument("images", nargs="+")
+    p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
+    p.add_argument("--out", default="output", help="folder for the text files (default: output)")
     stage(sub.add_parser("merge", help="merge the LoRA adapter into a full model"))
     a = ap.parse_args()
     cfg = config.load()
@@ -54,8 +59,12 @@ def run():
         from . import prepare
         prepare.main(cfg)
     elif a.cmd == "render":
-        from . import render
-        render.main(cfg, a.stage)
+        if a.stage in config.PAGE_STAGES:
+            from . import render_page
+            render_page.main(cfg) if a.stage == "page" else render_page.final(cfg)
+        else:
+            from . import render
+            render.main(cfg, a.stage)
     elif a.cmd == "bench":
         from . import bench
         bench.main(cfg, a.stage)
@@ -68,6 +77,9 @@ def run():
     elif a.cmd == "ocr":
         from . import evaluate
         evaluate.ocr(cfg, a.images, a.model)
+    elif a.cmd == "page":
+        from . import read_page
+        read_page.main(cfg, a.images, a.out, a.model)
     elif a.cmd == "merge":
         from . import evaluate
         evaluate.merge(cfg, a.stage)

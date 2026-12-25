@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import random
 import shutil
 import signal
@@ -21,7 +22,7 @@ import torch
 from .config import IMAGES, RUNS, rel, runtime
 from .data import plan_batches, prefetch, read_jsonl
 from .evaluate import score
-from .model import (add_lora, best_adapter, free_memory, is_oom, load_base, load_processor, memory_gb, pick_device,
+from .model import (add_lora, best_adapter, free_memory, inner, is_oom, load_base, load_processor, memory_gb, pick_device,
                     read_images, to_device, token_losses)
 
 
@@ -32,13 +33,14 @@ def lr_factor(step: int, total: int, warmup: float = 0.03) -> float:
     return 0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * (step - ramp) / max(1, total - ramp)))
 
 
-def plan_steps(recs: list[dict], batch: int, per_step: int, epochs: float) -> list[list[list[dict]]]:
+def plan_steps(recs: list[dict], batch: int, per_step: int, epochs: float,
+               tokens: int = 0) -> list[list[list[dict]]]:
     """Every optimizer step of the run as a list of batches. Same inputs, same plan."""
     steps = []
     for epoch in range(math.ceil(epochs)):
         cur, n = [], 0
         epoch_steps = []
-        for b in plan_batches(recs, batch, seed=f"epoch{epoch}"):
+        for b in plan_batches(recs, batch, f"epoch{epoch}", tokens):
             cur.append(b)
             n += len(b)
             if n >= per_step:
@@ -68,13 +70,20 @@ def load_records(cfg: dict, stage: str) -> tuple[list[dict], list[dict], str]:
     files = [IMAGES / stage / "train.jsonl", IMAGES / stage / "val.jsonl"]
     if not all(f.exists() for f in files):
         sys.exit(f"No images yet: run ./mon render {stage} first")
-    train, val = read_jsonl(files[0]), read_jsonl(files[1])
+    train = read_jsonl(files[0])
+    val = [r for r in read_jsonl(files[1]) if r.get("task", "page") == "page"]  # whole pages only, for the page stages
     signature = hashlib.sha256(files[0].read_bytes())
     share = cfg[stage]["train"].get("extra_line_share", 0)
     extra_file = IMAGES / "line" / "train.jsonl"
     if share and extra_file.exists():  # keep reading single lines well
         train += read_jsonl(extra_file, limit=int(len(train) * share / (1 - share)))
         signature.update(extra_file.read_bytes())
+    for name, n in cfg[stage]["train"].get("extra", {}).items():  # images of earlier stages, for the same reason
+        f = IMAGES / name / "train.jsonl"
+        if not f.exists():
+            sys.exit(f"No {name} images yet: run ./mon render {name} first")
+        train += read_jsonl(f, limit=n)
+        signature.update(f"{name}{n}".encode() + f.read_bytes())
     return train, val, signature.hexdigest()
 
 
@@ -93,6 +102,9 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
     # What the step plan and the weights depend on: a run can only continue with the same values.
     plan_key = {"data": signature, "batch": rt["batch"], "samples_per_step": tc["samples_per_step"],
                 "epochs": tc["epochs"], "lora": cfg["lora"]}
+    budget = tc.get("batch_tokens", 0)
+    if budget:
+        plan_key["batch_tokens"] = budget
     state = json.loads((last / "state.json").read_text()) if last.exists() else None
     if state and state["plan"] != plan_key:
         # A different batch size gives other batches; keep the one the run started with.
@@ -101,7 +113,7 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
             sys.exit(f"❌ {', '.join(changed)} changed since this training started. To start over: "
                      f"./mon train {stage} --restart")
         rt["batch"], plan_key = state["plan"]["batch"], state["plan"]
-    steps = plan_steps(train, rt["batch"], tc["samples_per_step"], tc["epochs"])
+    steps = plan_steps(train, rt["batch"], tc["samples_per_step"], tc["epochs"], budget)
     if not steps:
         sys.exit("Too few images")
     if state and state["step"] >= len(steps):
@@ -117,6 +129,12 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
     else:
         torch.manual_seed(0)
         model = add_lora(model, cfg)
+    if tc.get("checkpoint"):  # compute layers again in the backward pass: pages do not fit in 40 GB otherwise
+        net = inner(model)
+        net.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        for i, layer in enumerate(net.model.language_model.layers):
+            if i % 4 == 0:  # keep every fourth layer in memory: faster, and still fits
+                layer.gradient_checkpointing = False
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=tc["lr"], weight_decay=0.0)
     step, best = 0, float("inf")
@@ -140,7 +158,7 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
     def validate():
         nonlocal best
         free_memory(device)
-        preds = read_images(model, processor, val, max(1, rt["batch"]), tc["max_new_tokens"])
+        preds = read_images(model, processor, val, tc.get("val_batch", max(1, rt["batch"])), tc["max_new_tokens"])
         m = score(preds, val)
         print(f"── step {step}: validation CER {m['cer']:.2%}  exact {m['exact']:.0%}", flush=True)
         record(step=step, val_cer=m["cer"], val_exact=m["exact"])
@@ -169,7 +187,8 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
         model.train()
         end = min(len(steps), max_steps) if max_steps else len(steps)
         todo = steps[step:end]
-        stream = prefetch([b for s in todo for b in s], load_processor(cfg))
+        ahead = {"depth": 16, "threads": min(8, os.cpu_count() or 1)} if device == "cuda" else {}
+        stream = prefetch([b for s in todo for b in s], load_processor(cfg), **ahead)
         # Time and loss are averaged between printed lines.
         t0, seen, loss_sum, n_print, bad = time.time(), 0, 0.0, 0, 0
         for micro in todo:
@@ -222,7 +241,9 @@ def main(cfg: dict, stage: str, restart: bool = False, max_steps: int = 0):
     except RuntimeError as e:
         if is_oom(e):
             sys.exit(f"❌ Out of GPU memory (batch {rt['batch']}). Close other apps and run ./mon train {stage} again.\n"
-                     f"   If it happens again, set batch = {max(1, rt['batch'] // 2)} in [{stage}.train] of config.toml "
+                     f"   If it happens again, set "
+                     + (f"batch_tokens = {budget // 2}" if budget else f"batch = {max(1, rt['batch'] // 2)}")
+                     + f" in [{stage}.train] of config.toml "
                      f"and run with --restart.")
         raise
     if step >= len(steps):

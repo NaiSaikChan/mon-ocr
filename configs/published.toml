@@ -52,6 +52,51 @@ eval_every = 250
 save_every = 50
 max_new_tokens = 700
 
+# ---------------------------------------------------------------- stage 3: whole pages (needs a 40 GB GPU)
+[page.render]
+train = 8000
+val = 24
+test = 60
+max_chars = 4200
+random_share = 0.12
+layout_share = 0.2        # also teach where the blocks are, for this share of the pages
+block_share = 0.35        # also cut up to two blocks out of this share of the pages
+
+[page.train]
+start_from = "paragraph"
+extra = {line = 6000, paragraph = 2000}   # images of the earlier stages mixed in
+lr = 1.2e-4
+epochs = 1.0
+batch = 24                # most images per GPU pass
+batch_tokens = 20000      # most tokens per GPU pass: this decides the memory (about 35 GB)
+checkpoint = true         # compute layers twice to save memory
+samples_per_step = 1
+val_batch = 24
+eval_every = 800
+save_every = 250
+max_new_tokens = 3200
+
+# ---------------------------------------------------------------- stage 4: real pages from input/pages/train
+[final.render]
+train = 1100              # new computer-made pages
+copies = 60               # altered copies of each real page
+extra = {line = 1500, paragraph = 500}
+keep_lines = ["page004"]          # real pages where each typed line is a printed line
+text_at_top_edge = ["page006"]    # real pages that must not be cropped at the top
+
+[final.train]
+start_from = "page"
+lr = 5e-5
+epochs = 1.0
+batch = 24
+batch_tokens = 20000
+checkpoint = true
+samples_per_step = 1
+val_batch = 24
+eval_every = 5000
+save_every = 250
+max_new_tokens = 3200
+
 [lora]
 r = 32
 alpha = 64

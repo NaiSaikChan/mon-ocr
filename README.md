@@ -4,21 +4,20 @@ OCR for printed **Mon** (`mnw`), made by fine-tuning [Surya OCR 2.5](https://hug
 
 This repository has everything needed to make training images from Mon text, train on an Apple Silicon Mac or an NVIDIA GPU, measure the errors, and read images.
 
-It reads a cropped image of **one line or one paragraph**. Full pages, tables and handwriting are not trained or tested.
+It reads **whole pages**, including pages with two or three columns, and cropped images of one line or one paragraph. Handwriting is not trained or tested.
 
 ## Results
 
-Character accuracy (100% − character error rate) of the current model:
+Character accuracy (100% − character error rate) of the current model, version 3, without counting spaces:
 
-| Test images | Accuracy |
-|---|---|
-| 24 crops from real printed material (1,287 characters) | **97.5%** |
-| 300 computer-made lines (model after the line stage) | 99.0% |
-| 100 computer-made paragraphs | 97.1% |
+| Test images | Version 2 | Version 3 |
+|---|---|---|
+| 4 whole real pages (4,936 characters) | 39.6% | **99.0%** |
+| 24 crops from real printed material (1,233 characters) | 98.1% | **98.5%** |
 
-None of the 24 real crops were used in training. That set is small, so expect other material to differ. Curly and straight quotes count as equal in the real-crop result.
+None of these test images were used in training. Both sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. Curly and straight quotes, and long and short dashes, count as equal.
 
-Known weak points: bold or decorative headings, faded print, look-alike letters (such as `ဝ်` and `ၚ်`), and, rarely, text that repeats in a loop.
+Known weak points: bold or decorative headings, faded print, look-alike letters (such as `ဝ်` and `ၚ်`), tables (they come back as plain text), and, rarely, text that repeats in a loop.
 
 ## Requirements
 
@@ -31,7 +30,7 @@ Known weak points: bold or decorative headings, faded print, look-alike letters 
 - 15 GB of free disk space
 - [Homebrew](https://brew.sh)
 
-**To train on Linux:** an NVIDIA GPU. The published model was trained on a 40 GB A100.
+**To train on Linux:** an NVIDIA GPU. The published model was trained on a 40 GB A100. The two whole-page stages need about that much memory, so they do not fit on most Macs. Lines and paragraphs do.
 
 `transformers` must be **5.17.0**. Version 5.18 and later load Surya's tokenizer incorrectly and produce broken characters.
 
@@ -41,7 +40,8 @@ The model is on Hugging Face: [`saikchan/surya-mon-ocr`](https://huggingface.co/
 
 ```bash
 pip install "transformers==5.17.0" torch torchvision pillow
-python mon_ocr.py line1.png line2.png
+python mon_ocr.py --page page1.png page2.jpg   # whole pages
+python mon_ocr.py line1.png line2.png          # crops of one line or one paragraph
 ```
 
 Add `--json` to print one JSON object per image. The script uses an NVIDIA GPU, an Apple GPU or the CPU, whichever it finds; choose one with `--device cuda`, `mps` or `cpu`.
@@ -52,10 +52,11 @@ From Python:
 from mon_ocr import MonOCR
 
 ocr = MonOCR()
-print(ocr.read("line1.png"))
+print(ocr.read_page("page1.png"))   # a whole page
+print(ocr.read("line1.png"))        # one line or one paragraph
 ```
 
-For good results, crop to one line or one paragraph, keep the text level, and leave a small margin.
+For good results, use one page per image, keep the text level, and leave a small margin.
 
 ## Train your own model
 
@@ -94,7 +95,9 @@ cp configs/published.toml config.toml
 |---|---|---|
 | `input/text/` | Mon text as `.txt` (Unicode, UTF-8), one paragraph per line | `MonText4OCR.txt` |
 | `input/fonts/` | `.ttf` or `.otf` fonts that support Mon | Four fonts |
-| `input/real/` | Test images with their true text: `0001.png` and `0001.txt` | No |
+| `input/real/` | Test crops with their true text: `0001.png` and `0001.txt` | No |
+| `input/pages/train/` | Real pages with their true text, for the last training stage | [Five pages](input/pages/README.md) |
+| `input/pages/test/` | Real pages with their true text, for testing only | No |
 
 The included text is small (about 23,000 characters). To add the Mon Wikipedia:
 
@@ -109,7 +112,7 @@ Wikipedia text is under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.
 
 ### 3. Train
 
-Do every step for `line`. When the results are good, repeat steps 2 to 6 with `paragraph`, which continues from the best line model.
+Do every step for `line`. When the results are good, repeat steps 2 to 6 with `paragraph`, which continues from the best line model. To read whole pages, continue with [step 4](#4-train-on-whole-pages).
 
 | | Command | What it does | What to check |
 |---|---|---|---|
@@ -127,32 +130,55 @@ Do every step for `line`. When the results are good, repeat steps 2 to 6 with `p
 
 **Stopping and continuing.** Press Ctrl-C once to save and stop. Run the same `train` command to continue. `./mon train line --restart` starts over and keeps the old run under another name.
 
-### 4. Use your model
+### 4. Train on whole pages
+
+This needs a trained `paragraph` model and a GPU with about 40 GB. First download Burmese and English text for mixed-language pages, and more fonts. Then run `text` again to check the new fonts:
 
 ```bash
-./mon ocr image.png       # read an image
-./mon merge paragraph     # write a full model to runs/paragraph/merged
+.venv/bin/python scripts/get_page_extras.py    # needs pyarrow, see step 2
+./mon text
 ```
 
-The merged model also works with the standalone script: `python mon_ocr.py --model runs/paragraph/merged image.png`
+| | Command | What it does |
+|---|---|---|
+| 1 | `./mon render page` | Draws book, newspaper, magazine and grammar pages with one to three columns |
+| 2 | `./mon train page` | Trains on them, mixed with lines and paragraphs. It needs the images of `render line` and `render paragraph` |
+| 3 | `./mon eval page` | Measures the model on computer-made pages |
+| 4 | `./mon render final` | Makes 60 altered copies of each real page in `input/pages/train/` and mixes them with new computer-made pages |
+| 5 | `./mon train final` | A short last stage on that mix |
+| 6 | `./mon eval pages` | Tests on your pages in `input/pages/test/` |
+
+For the published model, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. If memory runs out, lower `batch_tokens` in `config.toml`.
+
+Before you train on your own pages, check that each text file matches its picture. Text that differs from the picture teaches the model mistakes.
+
+### 5. Use your model
+
+```bash
+./mon page page1.png      # read whole pages into output/*.txt
+./mon ocr image.png       # read a line or a paragraph
+./mon merge final         # write a full model to runs/final/merged
+```
+
+The merged model also works with the standalone script: `python mon_ocr.py --page --model runs/final/merged page1.png`
 
 ## Settings
 
 All settings are in [`config.toml`](config.toml). The settings of the published model are in [`configs/published.toml`](configs/published.toml).
 
-You cannot reproduce the published model exactly from this repository. It was also trained with eight fonts that are not included, because their license does not clearly allow sharing, and its Wikipedia text was prepared slightly differently.
+You cannot reproduce the published model exactly from this repository. It was also trained with eight fonts that are not included, because their license does not clearly allow sharing, its Wikipedia text was prepared slightly differently, and `get_page_extras.py` downloads similar but not identical fonts for the English words. The real training pages and their labels are the same.
 
 ## Spelling in the output
 
 - `င` is written as `ၚ`, because most fonts draw both the same.
 - Look-alikes `ဝ` (letter) and `၀` (digit) are chosen from their neighbours.
-- Line breaks are not kept: a paragraph comes back as one line of text.
+- Line breaks inside a paragraph are mostly not kept.
 
 ## Problems
 
 | Message | What to do |
 |---|---|
-| `Out of GPU memory` | Close other apps and run again. If it happens again, lower `batch` in `config.toml` and use `--restart` |
+| `Out of GPU memory` | Close other apps and run again. If it happens again, lower `batch` (for pages: `batch_tokens`) in `config.toml` and use `--restart` |
 | `loss is no longer a number` | Set `dtype = "float32"` in `config.toml` |
 | `FriBiDi not found` | Run `brew install fribidi`, and always start with `./mon` |
 | Training would take too long | Lower `train` in `[line.render]`, then run `render` and `bench` again |
@@ -164,9 +190,9 @@ mon_ocr.py       standalone reader for the trained model
 mon, setup.sh    command entry point and Mac installer
 config.toml      settings
 monocr/          text rules, image rendering, training, evaluation
-scripts/         download of training text
+scripts/         downloads of training text and fonts
 tests/           unit tests: .venv/bin/python -m unittest
-input/           your text, fonts and real images
+input/           your text, fonts, real images and pages
 work/, runs/     created files: images and reports, trained models
 ```
 
@@ -178,6 +204,7 @@ Testing, corrections and code are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 - **Code:** [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for adapted code.
 - **Text:** `input/text/MonText4OCR.txt` is shared with permission. It is not covered by the Apache License.
+- **Pages:** the pages in `input/pages/train/` belong to their authors and publishers. They are not covered by the Apache License. See [input/pages](input/pages/README.md).
 - **Fonts:** SIL Open Font License 1.1. See [input/fonts](input/fonts/README.md).
 - **Models:** Surya OCR 2.5 and every model fine-tuned from it are under Datalab's [modified OpenRAIL-M license](https://huggingface.co/datalab-to/surya-ocr-2.5/blob/main/LICENSE), not the Apache License. They are free for research, personal use, and organizations under $5 million in revenue and funding, and may not be used to compete with Datalab. Read the license for the exact terms.
 

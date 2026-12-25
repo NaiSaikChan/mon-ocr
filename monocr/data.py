@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import random
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,8 +34,11 @@ def fitted_size(width: int, height: int, max_size=(3072, 2048), min_size=(1792, 
     return w * grid, h * grid
 
 
-def load_image(path: str | Path) -> Image.Image:
+def load_image(path: str | Path, up: float = 1.0) -> Image.Image:
+    """`up` enlarges small page images first (see render_page.up_factor)."""
     img = Image.open(path).convert("RGB")
+    if up > 1:
+        img = img.resize((round(img.width * up), round(img.height * up)), Image.Resampling.LANCZOS)
     size = fitted_size(*img.size)
     return img if img.size == size else img.resize(size, Image.Resampling.LANCZOS)
 
@@ -46,21 +51,23 @@ def read_jsonl(path: Path, limit: int = 0) -> list[dict]:
         recs = random.Random(0).sample(recs, limit)
     for r in recs:
         r["image_path"] = str(path.parent / r["image"])
-        w, h = fitted_size(*r["size"])
+        k = r.get("up", 1.0)
+        w, h = fitted_size(round(r["size"][0] * k), round(r["size"][1] * k))
         r["tokens"] = w * h // 1024 + len(r["target"]) + 50  # 32x32 px per image token + label + prompt
     return recs
 
 
-def plan_batches(recs: list[dict], batch: int, seed) -> list[list[dict]]:
+def plan_batches(recs: list[dict], batch: int, seed, tokens: int = 0) -> list[list[dict]]:
     """Batches of similar length in random order; the same seed gives the same plan (needed to resume).
 
     `batch` is the size for typical images; batches of long ones are smaller, so that the biggest batch
-    needs about as much memory as the ones `bench` measured.
+    needs about as much memory as the ones `bench` measured. With `tokens`, that is the budget of a batch
+    and `batch` only limits the number of images.
     """
     rng = random.Random(seed)
     recs = recs[:]
     rng.shuffle(recs)
-    budget = batch * token_quantile(recs)
+    budget = tokens or batch * token_quantile(recs)
     out = []
     for i in range(0, len(recs), 32 * batch):
         cur: list[dict] = []
@@ -92,7 +99,7 @@ def encode(processor, rec: dict) -> dict:
     The prompt goes through the processor as text (its <|im_end|> is spelled out, which is what the model
     was trained on); the target is tokenized alone and ends with the real eos id.
     """
-    enc = processor(text=[prompt_text(processor, rec["prompt"])], images=[load_image(rec["image_path"])],
+    enc = processor(text=[prompt_text(processor, rec["prompt"])], images=[load_image(rec["image_path"], rec.get("up", 1.0))],
                     return_tensors="pt")
     target = processor.tokenizer(rec["target"], add_special_tokens=False).input_ids + [EOS_ID]
     target = torch.tensor(target, dtype=torch.long)
@@ -120,11 +127,18 @@ def collate(items: list[dict], pad_id: int) -> tuple[dict, torch.Tensor, torch.T
     return inputs, where, labels
 
 
-def prefetch(batches: list[list[dict]], processor, depth: int = 4):
-    """Prepare batches in one background thread while the GPU works."""
+def prefetch(batches: list[list[dict]], processor, depth: int = 4, threads: int = 1):
+    """Prepare batches in background threads while the GPU works."""
     pad_id = processor.tokenizer.pad_token_id
-    make = lambda recs: collate([encode(processor, r) for r in recs], pad_id)
-    pool = ThreadPoolExecutor(1)
+    local, lock = threading.local(), threading.Lock()
+
+    def make(recs):
+        if not hasattr(local, "processor"):  # a processor is not safe to share between threads
+            with lock:
+                local.processor = copy.deepcopy(processor)
+        return collate([encode(local.processor, r) for r in recs], pad_id)
+
+    pool = ThreadPoolExecutor(threads)
     try:
         queue = [pool.submit(make, b) for b in batches[:depth]]
         for nxt in range(len(batches)):

@@ -91,7 +91,7 @@ def read_images(model, processor, recs: list[dict], batch: int, max_new_tokens: 
         for start in range(0, len(order), batch):
             idx = order[start:start + batch]
             enc = processor(text=[prompt_text(processor, recs[i]["prompt"]) for i in idx],
-                            images=[load_image(recs[i]["image_path"]) for i in idx],
+                            images=[load_image(recs[i]["image_path"], recs[i].get("up", 1.0)) for i in idx],
                             return_tensors="pt", padding=True).to(model.device)
             gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True,
                                  eos_token_id=EOS_ID, pad_token_id=tok.pad_token_id)

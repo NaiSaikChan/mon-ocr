@@ -14,7 +14,8 @@ CORPUS = WORK / "corpus"
 IMAGES = WORK / "images"
 REPORTS = WORK / "reports"
 FONTS_JSON = WORK / "fonts.json"
-STAGES = ("line", "paragraph")
+STAGES = ("line", "paragraph", "page", "final")  # each one continues from the one before
+PAGE_STAGES = ("page", "final")
 
 
 def load() -> dict:
@@ -28,7 +29,7 @@ def bench_file(stage: str) -> Path:
 
 def runtime(cfg: dict, stage: str) -> dict:
     """dtype, kernel and batch for a stage: config.toml if set there, else what `bench` measured."""
-    f = bench_file(stage)
+    f = bench_file("paragraph" if stage in PAGE_STAGES else stage)  # pages: batch is set in config.toml, not measured
     measured = json.loads(f.read_text())["choice"] if f.exists() else {}
     fallback = {"dtype": "float32", "kernel": "matmul", "batch": 4 if stage == "line" else 1}
     asked = {"dtype": cfg["model"]["dtype"], "kernel": cfg["model"]["kernel"], "batch": cfg[stage]["train"]["batch"]}
