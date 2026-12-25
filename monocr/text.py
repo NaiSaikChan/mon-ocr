@@ -15,6 +15,7 @@ MON_SPECIFIC = {
     "ဨ": "MON E",
     "ဳ": "MON II",
     "ဴ": "MON O",
+    "ဵ": "MON AU",
     "ၚ": "MON NGA",
     "ၛ": "MON JHA",
     "ၜ": "MON BBA",

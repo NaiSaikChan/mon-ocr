@@ -2,7 +2,7 @@
 
 import unittest
 
-from monocr.text import normalize, syllables
+from monocr.text import has_mon_specific, normalize, syllables
 
 
 class TextTest(unittest.TestCase):
@@ -16,6 +16,10 @@ class TextTest(unittest.TestCase):
     def test_mark_order_and_doubles(self):
         self.assertEqual(normalize("ဒ်ှ"), "ဒှ်")
         self.assertEqual(normalize("ဂှ််"), "ဂှ်")
+
+    def test_vowel_au_marks_mon_text(self):
+        self.assertTrue(has_mon_specific("ကဵု"))
+        self.assertFalse(has_mon_specific("ကို"))
 
     def test_syllables_keep_the_text(self):
         for t in ("အခိၚ်ဂှ်ဒှ်အာယုက်ကီုရ", "ဗုဒ္ဓ", "လောကုတ္တဵု"):

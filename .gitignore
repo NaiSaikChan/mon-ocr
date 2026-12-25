@@ -1,6 +1,6 @@
 .venv/
 work/
-runs/
+runs*/
 output/
 __pycache__/
 .DS_Store
@@ -9,6 +9,8 @@ input/text/*
 input/real/*
 input/fonts/*
 input/latin/
+input/pdf/
+input/pages/*.*
 input/pages/train/*
 input/pages/test/*
 !input/**/.gitkeep
@@ -18,4 +20,5 @@ input/pages/test/*
 !input/fonts/Padauk-*.ttf
 !input/fonts/Pyidaungsu-2.5_Regular.ttf
 !input/fonts/mm3anonta_1_Update_2013.ttf
+!input/pages/README.md
 !input/pages/train/page00[13469].*

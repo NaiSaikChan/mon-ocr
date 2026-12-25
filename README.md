@@ -190,11 +190,14 @@ mon_ocr.py       standalone reader for the trained model
 mon, setup.sh    command entry point and Mac installer
 config.toml      settings
 monocr/          text rules, image rendering, training, evaluation
+docs/            how the code is organized: architecture.md
 scripts/         downloads of training text and fonts
 tests/           unit tests: .venv/bin/python -m unittest
 input/           your text, fonts, real images and pages
 work/, runs/     created files: images and reports, trained models
 ```
+
+[docs/architecture.md](docs/architecture.md) explains each part and how data moves between them ([Burmese](docs/architecture.my.md)).
 
 ## Contributing
 
