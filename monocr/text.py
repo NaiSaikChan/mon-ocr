@@ -70,6 +70,11 @@ def tidy(text: str) -> str:
     return text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
 
 
+def clean_text(text: str) -> str:
+    """The rules above for a text of many lines, with one blank line between paragraphs."""
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(normalize(l) for l in tidy(text).splitlines())).strip()
+
+
 _WA, _ZERO = "ဝ", "၀"
 _DIGITS_1_9 = set("၁၂၃၄၅၆၇၈၉")
 _MARKS = re.compile(r"[ါ-ှၖ-ၙၞ-ၠၢ-ၤၧ-ၭၱ-ၴႂ-ႍႏႚ-ႝ]")

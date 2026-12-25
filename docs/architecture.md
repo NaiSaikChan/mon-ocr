@@ -2,7 +2,7 @@
 
 [မြန်မာဘာသာ](architecture.my.md)
 
-Mon OCR is one command-line program. It draws Mon text as images, trains Surya OCR 2.5 on them, and reads images with the result. There is no server and no database: the parts pass data to each other as files in folders, so each step can run on its own and run again.
+Mon OCR is one command-line program. It draws Mon text as images, trains Surya OCR 2.5 on them, and reads images with the result. There is no database, and the only server is the small one that shows `./mon feedback` in your own browser. The parts pass data to each other as files in folders, so each step can run on its own and run again.
 
 ## Overview
 
@@ -18,12 +18,17 @@ flowchart TB
     subgraph use["3. Measure and read"]
         reader["evaluate.py<br>read_page.py"]
     end
+    subgraph fix["4. Correct"]
+        feedback["feedback.py<br>feedback.html"]
+    end
     shared["Shared: model.py, data.py, kernel.py, text.py, config.py, config.toml"]
     base["Surya OCR 2.5 + Mon LoRA adapter"]
-    cli --> make & train & use
+    cli --> make & train & use & fix
     make -- "work/images" --> train
     train -- "runs/STAGE/best" --> use
-    make & train & use --> shared --> base
+    use -- "output" --> fix
+    fix -- "input/feedback" --> make
+    make & train & use & fix --> shared --> base
 ```
 
 ## Code
@@ -37,6 +42,7 @@ flowchart TB
 | `train.py` | Trains, and continues after a stop | `./mon train` |
 | `evaluate.py` | Measures errors, reads crops, merges the adapter into a full model | `./mon eval`, `ocr`, `merge` |
 | `read_page.py` | Reads whole pages into `.txt` files | `./mon page` |
+| `feedback.py`, `feedback.html` | Show each page next to what was read, and keep the corrections | `./mon feedback` |
 | `status.py`, `doctor.py` | Show what is done; check the machine | `./mon status`, `doctor` |
 | `text.py` | Mon spelling rules and syllable breaks | shared |
 | `data.py` | Image sizes and batches | shared |
@@ -50,11 +56,11 @@ flowchart TB
 
 | Folder | Content | In Git |
 |---|---|---|
-| `input/` | Your text, fonts, images and pages | Only files that may be shared |
+| `input/` | Your text, fonts, images, pages and corrections | Only files that may be shared |
 | `work/` | Images and reports. They can be made again | No |
 | `runs/` | Trained adapters | No |
 | `output/` | Text that was read from pages | No |
-| `tests/` | Tests of the text rules, the kernel, batching and pages | Yes |
+| `tests/` | Tests of the text rules, the kernel, batching, pages and feedback | Yes |
 
 ## Training
 
@@ -82,6 +88,33 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 4. The output becomes plain text and goes through the rules in `text.py`.
 5. The text is saved in `output/`. If the output reached the length limit, the command prints a warning.
 
+## Corrections
+
+```mermaid
+flowchart LR
+    read["./mon page<br>output/"] --> check["./mon feedback<br>a person corrects the text"]
+    check --> store["input/feedback/<br>NAME.png, .txt, .json"]
+    store -- "4 of 5 checked pages" --> final["./mon render final<br>./mon train final"]
+    store -- "every 5th" --> measure["./mon eval feedback"]
+    final --> read
+```
+
+Each corrected page is three files with the same name:
+
+| File | Content |
+|---|---|
+| `NAME.png` or `.jpg` | A copy of the page image, so that the pair stays complete when the original moves |
+| `NAME.txt` | The corrected text |
+| `NAME.json` | What the model had read, which model it was, `status` (`draft` or `checked`) and `use` (`train` or `test`) |
+
+`history.jsonl` in the same folder keeps every checked version of a text, because Git does not.
+
+1. The program finds the image of a text through `output/sources.json`, which `./mon page` writes. Without it, it looks for an image with the same name next to the text or in `input/pages/`.
+2. A page is recognized by the content of its image, so reading it again does not ask for the same correction twice.
+3. Drafts are never used. A page becomes training or test material when a person marks it as correct.
+4. Before training, the text is compared with all test material, in pieces of 12 letters. If half of a test text is found in a page, the page is left out. This also works when the two are different scans.
+5. The browser page answers only to this computer, and other websites cannot send it anything.
+
 ## Design choices
 
 | Choice | Why | Cost |
@@ -91,6 +124,26 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 | Read a page in one pass | Little code, and the model handles columns | The code cannot tell when text was skipped or repeated |
 | Four stages | Each can be checked alone, and training goes from easy to hard | They must run in order |
 | Fixed library versions | `kernel.py` replaces an internal part of transformers 5.17.0 | Every upgrade needs new checks |
+
+## Decision: corrections are whole pages in a local browser page
+
+**Status:** accepted, 2026-12-26
+
+Checking the output turns up a few mistakes per page. They should be collected now and used in a later training.
+
+| Option | Result |
+|---|---|
+| Edit the files in `output/` directly | No new code, but reading a page again overwrites the corrections, and nothing records which pages were finished |
+| A list of wrong and right words | Quick to write, but the model learns from images with their full text, so it cannot be trained on |
+| An online form or a spreadsheet | Works from any computer, but uploads book pages whose rights are not ours |
+| **A page in the browser, on this computer, that saves image and text pairs** | The result has the form that `./mon render final` already uses. No account and no new library |
+
+What follows from it:
+
+- A page has to be right from top to bottom before it counts. Long pages take more work.
+- Test pages collected this way come from the same books as the training pages. `./mon eval pages` stays the measure for other material.
+- The corrections exist only in `input/feedback/`. They need a backup of their own.
+- To revisit: marking a single paragraph, if whole pages turn out to be too slow.
 
 ## Decision: one codebase
 

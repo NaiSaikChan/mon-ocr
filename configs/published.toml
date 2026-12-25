@@ -80,6 +80,7 @@ max_new_tokens = 3200
 [final.render]
 train = 1100              # new computer-made pages
 copies = 60               # altered copies of each real page
+feedback = 1200           # altered copies of all pages from `./mon feedback` together, at most `copies` of each
 extra = {line = 1500, paragraph = 500}
 keep_lines = ["page004"]          # real pages where each typed line is a printed line
 text_at_top_edge = ["page006"]    # real pages that must not be cropped at the top

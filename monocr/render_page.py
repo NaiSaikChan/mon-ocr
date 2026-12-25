@@ -621,12 +621,19 @@ def unreadable(path):
 
 
 def final(cfg):
-    """`./mon render final`: altered copies of the real pages in input/pages/train/, mixed with new computer-made
-    pages and images of the earlier stages. Pages in input/pages/test/ are never read here."""
+    """`./mon render final`: altered copies of the real pages in input/pages/train/ and of the pages corrected in
+    `./mon feedback`, mixed with new computer-made pages and images of the earlier stages. Pages in
+    input/pages/test/ are only compared with the corrected ones, so that no test page is trained on."""
+    from . import feedback
     check_inputs()
     rc, out = cfg["final"]["render"], IMAGES / "final"
-    pages = real_pages("train")
-    if not pages: sys.exit("No pair of image and text in input/pages/train/ yet")
+    # (name, image, label, copies, whether the top edge may be cropped)
+    pages = [(i.stem, i, page_target(t, i.stem in rc["keep_lines"]), rc["copies"], i.stem not in rc["text_at_top_edge"])
+             for i, t in real_pages("train")]
+    corrected = feedback.pages("train")
+    share = min(rc["copies"], max(1, rc["feedback"] // max(1, len(corrected))))
+    pages += [(i.stem, i, target, share, False) for i, target in corrected]
+    if not pages: sys.exit("No pair of image and text in input/pages/train/ yet, and no checked page in ./mon feedback")
     for need in ("page", *rc["extra"]):
         if not (IMAGES / need / "train.jsonl").exists(): sys.exit(f"Run ./mon render {need} first")
     first = cfg["page"]["render"]["train"]  # number the new pages after those of the page stage, so that none repeats
@@ -634,12 +641,13 @@ def final(cfg):
     records = [r for r in made if not unreadable(out / r["image"])]
     print(f"left out {len(made) - len(records)} unreadable images")
     folder = out / "real"; shutil.rmtree(folder, ignore_errors=True); folder.mkdir(parents=True)
-    for img, text in pages:
-        page, target = Image.open(img).convert("RGB"), page_target(text, img.stem in rc["keep_lines"])
-        for k in range(rc["copies"]):
-            im = altered(page, random.Random(f"{img.stem}/{k}"), img.stem not in rc["text_at_top_edge"])
-            name = f"{img.stem}_{k:03d}.png"; im.save(folder / name, compress_level=1)
-            records.append({"id": f"real-{img.stem}-{k}", "task": "page", "image": f"real/{name}", "prompt": BLOCK_PROMPT,
+    for stem, img, target, copies, crop_top in pages:
+        page = Image.open(img).convert("RGB"); big = math.sqrt(PAGE_PX / (page.width * page.height))
+        if big < 1: page = page.resize((int(page.width * big), int(page.height * big)), Image.LANCZOS)  # large scans
+        for k in range(copies):
+            im = altered(page, random.Random(f"{stem}/{k}"), crop_top)
+            name = f"{stem}_{k:03d}.png"; im.save(folder / name, compress_level=1)
+            records.append({"id": f"real-{stem}-{k}", "task": "page", "image": f"real/{name}", "prompt": BLOCK_PROMPT,
                             "size": list(im.size), "target": target, "font": "real", "up": round(up_factor(*im.size), 3)})
     for name, n in rc["extra"].items():
         old = [json.loads(l) for l in (IMAGES / name / "train.jsonl").open(encoding="utf-8")]
@@ -648,4 +656,5 @@ def final(cfg):
     val = [{**r, "image": f"../page/{r['image']}"} for r in val if not unreadable(IMAGES / "page" / r["image"])]
     for name, recs in (("train", records), ("val", val)):
         write_jsonl(out / f"{name}.jsonl", [{**r, "target": tidy(r["target"])} for r in recs])
-    print(f"\u2705 final: {len(records)} training images, {len(pages) * rc['copies']} of them copies of {len(pages)} real pages")
+    print(f"\u2705 final: {len(records)} training images, {sum(p[3] for p in pages)} of them copies of "
+          f"{len(pages)} real pages ({len(corrected)} from feedback)")

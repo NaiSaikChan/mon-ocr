@@ -64,16 +64,20 @@ def real_records() -> list[dict]:
     return recs
 
 
-def page_records() -> list[dict]:
-    """input/pages/test/NAME.png (or .jpg) with the true text in NAME.txt, a blank line between paragraphs."""
+def page_records(data: str) -> list[dict]:
+    """"pages": input/pages/test/NAME.png (or .jpg) with the true text in NAME.txt, a blank line between paragraphs.
+    "feedback": the corrected pages that `./mon feedback` kept for testing."""
+    from . import feedback
     from .render_page import page_target, real_pages, up_factor
+    pairs = feedback.pages("test") if data == "feedback" else [(i, page_target(t)) for i, t in real_pages("test")]
     recs = []
-    for img, text in real_pages("test"):
+    for img, target in pairs:
         with Image.open(img) as im:
             up = up_factor(*im.size)
-        recs.append({"id": img.stem, "image_path": str(img), "prompt": BLOCK_PROMPT, "target": page_target(text), "up": up})
+        recs.append({"id": img.stem, "image_path": str(img), "prompt": BLOCK_PROMPT, "target": target, "up": up})
     if not recs:
-        sys.exit("No pair of image (page1.png) and text (page1.txt) in input/pages/test/ yet")
+        sys.exit("No checked page for testing yet: every fifth page you check in ./mon feedback becomes one"
+                 if data == "feedback" else "No pair of image (page1.png) and text (page1.txt) in input/pages/test/ yet")
     return recs
 
 
@@ -139,11 +143,11 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
     from .data import read_jsonl
     from .model import read_images
     if name is None:
-        name = newest_stage() if data in ("real", "pages") else data
+        name = newest_stage() if data in ("real", "pages", "feedback") else data
     if data == "real":
         recs = real_records()[: limit or None]
-    elif data == "pages":
-        recs = page_records()[: limit or None]
+    elif data in ("pages", "feedback"):
+        recs = page_records(data)[: limit or None]
     else:
         source = "page" if data == "final" else data  # both page stages are measured on the same test pages
         f = IMAGES / source / "test.jsonl"
@@ -152,7 +156,7 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
         recs = [r for r in read_jsonl(f) if r.get("task", "page") == "page"]
         recs = random.Random(0).sample(recs, limit) if limit and len(recs) > limit else recs
     model, processor, rt = load(cfg, name)
-    whole = data in ("page", "final", "pages")
+    whole = data in ("page", "final", "pages", "feedback")
     tokens = PAGE_TOKENS if whole else 256 if data == "line" else cfg["paragraph"]["train"]["max_new_tokens"]
     batch = 1 if whole else rt["batch"] if data == name or name == "base" and data == "line" else max(1, rt["batch"] // 4)
     print(f"{data} test: {len(recs)} images, model = {name}")
@@ -163,10 +167,10 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
         wrong_chars = [Levenshtein.distance(bare(p), bare(r["target"])) for p, r in zip(preds, recs)]
         m["cer_no_spaces"] = sum(wrong_chars) / max(1, sum(len(bare(r["target"])) for r in recs))
         print(f"CER without spaces, quotes and dashes of any kind equal: {m['cer_no_spaces']:.2%}")
-        if data == "pages":
+        if data in ("pages", "feedback"):
             for r, n in zip(recs, wrong_chars):
                 print(f"  {r['id']:<16} {n / max(1, len(bare(r['target']))):.2%}")
-    if data not in ("real", "pages"):
+    if data not in ("real", "pages", "feedback"):
         by_font = defaultdict(list)
         for p, r in zip(preds, recs):
             by_font[r["font"]].append((p, r))

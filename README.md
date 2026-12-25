@@ -98,6 +98,7 @@ cp configs/published.toml config.toml
 | `input/real/` | Test crops with their true text: `0001.png` and `0001.txt` | No |
 | `input/pages/train/` | Real pages with their true text, for the last training stage | [Five pages](input/pages/README.md) |
 | `input/pages/test/` | Real pages with their true text, for testing only | No |
+| `input/feedback/` | Pages you corrected in [`./mon feedback`](#6-correct-mistakes-and-train-on-them). Made by the program | No |
 
 The included text is small (about 23,000 characters). To add the Mon Wikipedia:
 
@@ -162,6 +163,23 @@ Before you train on your own pages, check that each text file matches its pictur
 
 The merged model also works with the standalone script: `python mon_ocr.py --page --model runs/final/merged page1.png`
 
+### 6. Correct mistakes and train on them
+
+```bash
+./mon page page1.png page2.png   # read some pages
+./mon feedback                   # compare and correct them in the browser
+```
+
+`./mon feedback` shows each page next to the text that was read from it. Correct the text and press **Whole page is correct** when all of it matches the picture. Your changes are saved while you type, but only pages marked as correct are used, because one wrong line on a page teaches the model that mistake. Mark pages without any mistake too.
+
+- **Where it goes:** `input/feedback/`. Git ignores this folder, and nothing leaves your computer. There is no other copy, so back it up.
+- **What it is used for:** four of every five checked pages are for training. The fifth is for testing only, to show whether the next model really improved.
+- **Train:** `./mon render final` adds the training pages to the mix, then run `./mon train final`. Pages that contain the text of a test image are left out. `feedback` in `config.toml` limits how much of the mix they fill.
+- **Measure:** `./mon eval feedback` before and after training.
+- **Look at the mistakes:** `./mon feedback --report` lists the ones that come back most often.
+
+In print, Mon `ၚ်` and Burmese `င်` look the same. The page underlines the Burmese one, so that you can see which letter the text has.
+
 ## Settings
 
 All settings are in [`config.toml`](config.toml). The settings of the published model are in [`configs/published.toml`](configs/published.toml).
@@ -189,11 +207,11 @@ You cannot reproduce the published model exactly from this repository. It was al
 mon_ocr.py       standalone reader for the trained model
 mon, setup.sh    command entry point and Mac installer
 config.toml      settings
-monocr/          text rules, image rendering, training, evaluation
+monocr/          text rules, image rendering, training, evaluation, feedback
 docs/            how the code is organized: architecture.md
 scripts/         downloads of training text and fonts
 tests/           unit tests: .venv/bin/python -m unittest
-input/           your text, fonts, real images and pages
+input/           your text, fonts, real images, pages and corrections
 work/, runs/     created files: images and reports, trained models
 ```
 

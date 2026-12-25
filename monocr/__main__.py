@@ -33,8 +33,8 @@ def run():
     p.add_argument("--restart", action="store_true", help="start over (the old run is renamed and kept)")
     p.add_argument("--max-steps", type=int, default=0, help="stop at this step (for a trial)")
     p = sub.add_parser("eval", help="measure CER and show the errors on an HTML page")
-    p.add_argument("data", choices=[*config.STAGES, "real", "pages"],
-                   help="real: input/real, pages: input/pages/test")
+    p.add_argument("data", choices=[*config.STAGES, "real", "pages", "feedback"],
+                   help="real: input/real, pages: input/pages/test, feedback: corrected pages kept for testing")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None,
                    help="which model (base = original Surya)")
     p.add_argument("--max", type=int, default=0, help="how many images to test")
@@ -45,6 +45,11 @@ def run():
     p.add_argument("images", nargs="+")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
     p.add_argument("--out", default="output", help="folder for the text files (default: output)")
+    p = sub.add_parser("feedback", help="correct what was read, next to the page image, and keep it for training")
+    p.add_argument("--out", default="output", help="folder with the text files to check (default: output)")
+    p.add_argument("--report", action="store_true", help="only print what was collected and the most frequent errors")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-open", action="store_true", help="do not open the browser")
     stage(sub.add_parser("merge", help="merge the LoRA adapter into a full model"))
     a = ap.parse_args()
     cfg = config.load()
@@ -80,6 +85,9 @@ def run():
     elif a.cmd == "page":
         from . import read_page
         read_page.main(cfg, a.images, a.out, a.model)
+    elif a.cmd == "feedback":
+        from . import feedback
+        feedback.report() if a.report else feedback.main(a.out, a.port, not a.no_open)
     elif a.cmd == "merge":
         from . import evaluate
         evaluate.merge(cfg, a.stage)

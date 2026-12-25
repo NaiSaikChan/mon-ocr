@@ -11,17 +11,17 @@ from PIL import Image
 
 from .evaluate import PAGE_TOKENS, load, newest_stage
 from .render_page import up_factor
-from .text import BLOCK_PROMPT, normalize, tidy
+from .text import BLOCK_PROMPT, clean_text
 
 
 def to_text(out: str) -> str:
     """Model output (HTML) -> plain text: a blank line between paragraphs, <br> as a line break."""
     out = re.sub(r"<br\s*/?>", "\n", out)
-    out = tidy(html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|div|tr)>", "\n\n", out))))
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(normalize(l) for l in out.splitlines())).strip()
+    return clean_text(html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|div|tr)>", "\n\n", out))))
 
 
 def main(cfg: dict, images: list[str], out_dir: str, name: str | None):
+    from .feedback import note_source
     from .model import read_images
     recs = []
     for p in images:
@@ -43,6 +43,7 @@ def main(cfg: dict, images: list[str], out_dir: str, name: str | None):
         text = to_text(raw)
         dst = out / f"{Path(rec['image_path']).stem}.txt"
         dst.write_text(text + "\n", encoding="utf-8")
+        note_source(dst, rec["image_path"], name)
         print(f"── {rec['image_path']}  →  {dst}\n{text}\n", flush=True)
         if len(processor.tokenizer(raw)["input_ids"]) >= PAGE_TOKENS - 5:
             print("⚠️  Stopped at the length limit: the text may be cut off or repeated, so check this page\n")

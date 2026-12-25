@@ -10,6 +10,7 @@ input/real/*
 input/fonts/*
 input/latin/
 input/pdf/
+input/feedback/
 input/pages/*.*
 input/pages/train/*
 input/pages/test/*

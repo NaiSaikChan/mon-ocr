@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Mon OCR feedback</title>
+<style>
+@font-face { font-family: MonText; src: url(/font); }
+:root { --line: #d9d6cf; --soft: #f4f2ed; --ink: #1f1d1a; --dim: #6a655c; --go: #1d6b4f; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) / 210px minmax(0, 1fr) minmax(0, 1fr);
+  font: 14px/1.5 system-ui, sans-serif; color: var(--ink); background: #fff; }
+header { grid-column: 1 / -1; display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
+  border-bottom: 1px solid var(--line); background: var(--soft); }
+h1 { font-size: 15px; margin: 0; }
+#total { color: var(--dim); }
+#state { margin-left: auto; }
+#state.bad { color: #a11212; font-weight: 600; }
+nav { overflow: auto; border-right: 1px solid var(--line); padding: 6px; }
+nav button { display: flex; justify-content: space-between; gap: 6px; width: 100%; border: 0; background: none; text-align: left;
+  padding: 5px 8px; border-radius: 5px; }
+nav button[aria-current=true] { background: #e3ece7; font-weight: 600; }
+nav small { color: var(--dim); font-weight: 400; white-space: nowrap; }
+nav .checked small { color: var(--go); }
+section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 49px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.bar button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 11px; }
+.bar button.main { background: var(--go); border-color: var(--go); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--go); outline-offset: -2px; }
+#paper { flex: 1; overflow: auto; background: #e9e6df; }
+#paper img { display: block; width: 100%; }
+#right { border-left: 1px solid var(--line); }
+textarea, #changes, td { font-family: MonText, Pyidaungsu, "Myanmar MN", sans-serif; }
+textarea { flex: 3; min-height: 0; border: 0; resize: none; padding: 12px 16px; font-size: 18px; line-height: 2; color: inherit; background: #fff; }
+#under { flex: 2; min-height: 0; overflow: auto; border-top: 1px solid var(--line); background: var(--soft); padding: 8px 16px; }
+#changes { white-space: pre-wrap; font-size: 16px; line-height: 2; margin: 4px 0 10px; }
+del { background: #ffd9d5; color: #8f1010; }
+ins { background: #cdeed8; color: #0c5333; text-decoration: none; }
+u { text-decoration: underline 2px #c98a00; text-underline-offset: 5px; }
+#key { color: var(--dim); }
+td { padding: 1px 18px 1px 0; font-size: 16px; }
+</style>
+<header>
+  <h1>Mon OCR feedback</h1><span id="total"></span><span id="state" role="status"></span>
+</header>
+<nav id="list" aria-label="Pages"></nav>
+<section>
+  <div class="bar"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button><span id="name"></span></div>
+  <div id="paper"><img id="image" alt="The page as printed"></div>
+</section>
+<section id="right">
+  <div class="bar"><button id="done" class="main">Whole page is correct</button><button id="next">Next page</button><span id="use"></span></div>
+  <textarea id="text" spellcheck="false" aria-label="Text of the page"></textarea>
+  <div id="under">
+    <strong>Your changes</strong> <del>what the model read</del> <ins>your correction</ins>
+    <span id="key"><u>Underlined</u>: the Burmese letter (U+1004), which looks the same as Mon ၚ် (U+105A)</span>
+    <div id="changes"></div>
+    <details><summary>Most frequent errors on all pages</summary><table id="frequent"></table></details>
+  </div>
+</section>
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = { new: "", draft: "draft", checked: "checked" };
+let pages = [], current = null, timer = 0, zoom = 100, dirty = false, queue = Promise.resolve();
+
+function say(text, bad = false) { $("state").textContent = text; $("state").classList.toggle("bad", bad); }
+
+async function ask(url, body) {
+  let r;
+  try {
+    r = await fetch(url, body && { method: "POST", headers: { "X-Mon-Feedback": "1" }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("Not saved: ./mon feedback has stopped. Start it again and keep this window open");
+  }
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+
+async function refresh() {
+  const data = await ask("/pages");
+  pages = data.pages;
+  const s = data.summary;
+  $("total").textContent = `${s.checked} of ${pages.length} pages checked (${s.train} for training, ${s.test} for testing), ${s.drafts} drafts, ${s.corrections} corrections`;
+  $("list").replaceChildren(...pages.map(p => {
+    const b = document.createElement("button"), small = document.createElement("small");
+    b.append(p.name, small); small.textContent = LABEL[p.status]; b.className = p.status;
+    b.setAttribute("aria-current", p.id === current);
+    b.onclick = () => open(p.id);
+    return b;
+  }));
+  $("frequent").replaceChildren(...s.frequent.map(([read, right, n]) => {
+    const tr = document.createElement("tr");
+    for (const t of [read, "→", right, n]) tr.insertCell().textContent = t === "" ? "∅" : t === " " ? "␣" : t;
+    return tr;
+  }));
+}
+
+function show(p) {
+  $("changes").innerHTML = p.changes;   // escaped by feedback.py
+  const at = $("text").selectionStart / Math.max(1, $("text").value.length);   // show the part being edited
+  $("under").scrollTop = $("changes").offsetTop - $("under").offsetTop + at * $("changes").offsetHeight - $("under").clientHeight / 2;
+  $("use").textContent = p.status === "checked" ? (p.use === "test" ? "Checked. Kept for testing" : "Checked. For training") : "";
+}
+
+// Saves run one after another, so that an older text never replaces a newer one.
+function save(checked) {
+  clearTimeout(timer);
+  const id = current, text = $("text").value;
+  dirty = false;
+  return queue = queue.then(async () => {
+    say("Saving…");
+    try {
+      const p = await ask("/save", { id, text, checked });
+      if (id === current) {
+        show(p);
+        if (checked && $("text").value === text) $("text").value = p.text;
+      }
+      say(p.message || (checked ? "Saved as checked" : "Draft saved"), !!p.message);
+      await refresh();
+      return !p.message;
+    } catch (e) {
+      if (id === current) dirty = true;
+      say(e.message, true);
+      return false;
+    }
+  });
+}
+
+async function open(id) {
+  if (dirty && !await save(false)) return;
+  try {
+    const p = await ask("/page?id=" + encodeURIComponent(id));
+    current = id;
+    $("text").value = p.text; $("text").setSelectionRange(0, 0); $("text").scrollTop = 0; $("paper").scrollTop = 0;
+    $("image").src = "/image?id=" + encodeURIComponent(id);
+    $("name").textContent = p.name;
+    show(p); say("");
+    await refresh();
+    document.querySelector("nav [aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  } catch (e) { say(e.message, true); }
+}
+
+function next() {
+  const i = pages.findIndex(p => p.id === current);
+  const p = [...pages.slice(i + 1), ...pages.slice(0, i)].find(p => p.status !== "checked");
+  p ? open(p.id) : say("Every page is checked");
+}
+
+function resize(to) { zoom = Math.min(400, Math.max(40, to)); $("image").style.width = zoom + "%"; }
+
+$("text").oninput = () => { dirty = true; say("…"); clearTimeout(timer); timer = setTimeout(() => save(false), 900); };
+$("done").onclick = () => save(true);
+$("next").onclick = next;
+$("in").onclick = () => resize(zoom * 1.25);
+$("out").onclick = () => resize(zoom / 1.25);
+$("fit").onclick = () => resize(100);
+addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  if (e.key === "s") { e.preventDefault(); save(false); }
+  if (e.key === "Enter") { e.preventDefault(); save(true).then(ok => ok && next()); }
+});
+addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+refresh().then(() => open((pages.find(p => p.status !== "checked") || pages[0]).id)).catch(e => say(e.message, true));
+</script>
+</html>
