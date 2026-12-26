@@ -21,8 +21,8 @@ from .render_page import LAYOUT_PROMPT, up_factor
 FOLDER = WORK / "blocks"
 ENTRY = re.compile(r'"label":\s*"([^"]+)",\s*"bbox":\s*"(\d+) (\d+) (\d+) (\d+)",\s*"count":\s*(\d+)')
 MAX_TOKENS = 2500
-NOT_FOUND = 0.6  # cost of a paragraph without a box, or a box without a paragraph
-JOINED = 0.08  # cost of each paragraph or box beyond the first in one match
+NOT_FOUND = 0.25  # cost of a paragraph without a box, or a box without a paragraph
+JOINED = 0.18  # cost of each paragraph or box beyond the first in one match
 
 
 def image_id(path: Path) -> str:

@@ -74,6 +74,7 @@ class FeedbackTest(unittest.TestCase):
         self.assertEqual(blocks.match([20, 300, 100, 5], [20, 400, 10]), [[0], [1], [1], [2]])  # two in one box
         self.assertEqual(blocks.match([600, 100], [300, 310, 100]), [[0, 1], [2]])  # continues in the next column
         self.assertEqual(blocks.match([300, 200], [300, 900, 200]), [[0], [2]])  # text that was not read
+        self.assertEqual(blocks.match([100, 410, 310], [100, 330, 410, 310]), [[0], [2], [3]])  # not part of its neighbour
         self.assertEqual(blocks.match([50], []), [[]])
         raw = '[{"label": "Text", "bbox": "10 20 30 40", "count": 50}, {"label": "Text", "bbox": "30 20 10 40", "count": 9}, {"la'
         self.assertEqual(blocks.parse(raw), [{"label": "Text", "box": [10, 20, 30, 40], "count": 50}])
