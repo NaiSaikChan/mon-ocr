@@ -45,6 +45,9 @@ def run():
     p.add_argument("images", nargs="+")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
     p.add_argument("--out", default="output", help="folder for the text files (default: output)")
+    p = sub.add_parser("blocks", help="find the paragraphs in the page images, to show them in ./mon feedback")
+    p.add_argument("--with", dest="model", choices=config.PAGE_STAGES, default=None)
+    p.add_argument("--out", default="output", help="folder with the text files of the pages (default: output)")
     p = sub.add_parser("feedback", help="correct what was read, next to the page image, and keep it for training")
     p.add_argument("--out", default="output", help="folder with the text files to check (default: output)")
     p.add_argument("--report", action="store_true", help="only print what was collected and the most frequent errors")
@@ -85,6 +88,11 @@ def run():
     elif a.cmd == "page":
         from . import read_page
         read_page.main(cfg, a.images, a.out, a.model)
+    elif a.cmd == "blocks":
+        from pathlib import Path
+        from . import blocks, feedback
+        pages = feedback.Store(Path(a.out).resolve()).pages.values()
+        blocks.main(cfg, [p["image_path"] for p in sorted(pages, key=lambda p: p["name"])], a.model)
     elif a.cmd == "feedback":
         from . import feedback
         feedback.report() if a.report else feedback.main(a.out, a.port, not a.no_open)

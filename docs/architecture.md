@@ -19,7 +19,7 @@ flowchart TB
         reader["evaluate.py<br>read_page.py"]
     end
     subgraph fix["4. Correct"]
-        feedback["feedback.py<br>feedback.html"]
+        feedback["blocks.py<br>feedback.py<br>feedback.html"]
     end
     shared["Shared: model.py, data.py, kernel.py, text.py, config.py, config.toml"]
     base["Surya OCR 2.5 + Mon LoRA adapter"]
@@ -42,6 +42,7 @@ flowchart TB
 | `train.py` | Trains, and continues after a stop | `./mon train` |
 | `evaluate.py` | Measures errors, reads crops, merges the adapter into a full model | `./mon eval`, `ocr`, `merge` |
 | `read_page.py` | Reads whole pages into `.txt` files | `./mon page` |
+| `blocks.py` | Finds where each paragraph is on a page | `./mon blocks` |
 | `feedback.py`, `feedback.html` | Show each page next to what was read, and keep the corrections | `./mon feedback` |
 | `status.py`, `doctor.py` | Show what is done; check the machine | `./mon status`, `doctor` |
 | `text.py` | Mon spelling rules and syllable breaks | shared |
@@ -105,15 +106,17 @@ Each corrected page is three files with the same name:
 |---|---|
 | `NAME.png` or `.jpg` | A copy of the page image, so that the pair stays complete when the original moves |
 | `NAME.txt` | The corrected text |
-| `NAME.json` | What the model had read, which model it was, `status` (`draft` or `checked`) and `use` (`train` or `test`) |
+| `NAME.json` | What the model had read, which model it was, `places` (label and boxes of each paragraph), `status` (`draft` or `checked`) and `use` (`train` or `test`) |
 
 `history.jsonl` in the same folder keeps every checked version of a text, because Git does not.
 
 1. The program finds the image of a text through `output/sources.json`, which `./mon page` writes. Without it, it looks for an image with the same name next to the text or in `input/pages/`.
 2. A page is recognized by the content of its image, so reading it again does not ask for the same correction twice.
-3. Drafts are never used. A page becomes training or test material when a person marks it as correct.
-4. Before training, the text is compared with all test material, in pieces of 12 letters. If half of a test text is found in a page, the page is left out. This also works when the two are different scans.
-5. The browser page answers only to this computer, and other websites cannot send it anything.
+3. `./mon blocks` asks the model for the layout of each page: a box, a label and a rough character count for each block, but no text. The answers are kept in `work/blocks/`. `match` in `blocks.py` compares these counts with the lengths of the paragraphs, both in reading order, to find which paragraph is in which box. A box that no paragraph belongs to is shown as text that may have been skipped.
+4. When a person splits, joins or moves blocks, the boxes go with the text and are saved in `places`.
+5. Drafts are never used. A page becomes training or test material when a person marks it as correct.
+6. Before training, the text is compared with all test material, in pieces of 12 letters. If half of a test text is found in a page, the page is left out. This also works when the two are different scans.
+7. The browser page answers only to this computer, and other websites cannot send it anything.
 
 ## Design choices
 
@@ -143,7 +146,7 @@ What follows from it:
 - A page has to be right from top to bottom before it counts. Long pages take more work.
 - Test pages collected this way come from the same books as the training pages. `./mon eval pages` stays the measure for other material.
 - The corrections exist only in `input/feedback/`. They need a backup of their own.
-- To revisit: marking a single paragraph, if whole pages turn out to be too slow.
+- To revisit: training on single paragraphs. `places` already holds what is needed to cut them out of the page.
 
 ## Decision: one codebase
 

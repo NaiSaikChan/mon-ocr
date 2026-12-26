@@ -5,163 +5,381 @@
 <title>Mon OCR feedback</title>
 <style>
 @font-face { font-family: MonText; src: url(/font); }
-:root { --line: #d9d6cf; --soft: #f4f2ed; --ink: #1f1d1a; --dim: #6a655c; --go: #1d6b4f; }
+:root { --line: #dfe3ea; --back: #f1f3f7; --ink: #14171c; --dim: #5c6573; --blue: #1d4ed8; --soft: #e8eefc; --red: #c81e1e; --go: #14734f; }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) / 210px minmax(0, 1fr) minmax(0, 1fr);
-  font: 14px/1.5 system-ui, sans-serif; color: var(--ink); background: #fff; }
-header { grid-column: 1 / -1; display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
-  border-bottom: 1px solid var(--line); background: var(--soft); }
-h1 { font-size: 15px; margin: 0; }
-#total { color: var(--dim); }
-#state { margin-left: auto; }
-#state.bad { color: #a11212; font-weight: 600; }
-nav { overflow: auto; border-right: 1px solid var(--line); padding: 6px; }
-nav button { display: flex; justify-content: space-between; gap: 6px; width: 100%; border: 0; background: none; text-align: left;
-  padding: 5px 8px; border-radius: 5px; }
-nav button[aria-current=true] { background: #e3ece7; font-weight: 600; }
-nav small { color: var(--dim); font-weight: 400; white-space: nowrap; }
-nav .checked small { color: var(--go); }
-section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 49px; }
+body { margin: 0; height: 100vh; display: grid; gap: 10px; padding: 10px 12px 0; background: var(--back); color: var(--ink);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); font: 14px/1.5 system-ui, sans-serif; }
+body.list { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); }
+body:not(.list) #pages { display: none; }
+.panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-height: 52px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+h1, h2 { font-size: 15px; margin: 0; }
+.end { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 button { font: inherit; color: inherit; cursor: pointer; }
-.bar button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 11px; }
+.bar button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 12px; }
+.bar button[aria-pressed=true] { background: var(--soft); border-color: var(--blue); color: var(--blue); }
 .bar button.main { background: var(--go); border-color: var(--go); color: #fff; }
-button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--go); outline-offset: -2px; }
-#paper { flex: 1; overflow: auto; background: #e9e6df; }
-#paper img { display: block; width: 100%; }
-#right { border-left: 1px solid var(--line); }
-textarea, #changes, td { font-family: MonText, Pyidaungsu, "Myanmar MN", sans-serif; }
-textarea { flex: 3; min-height: 0; border: 0; resize: none; padding: 12px 16px; font-size: 18px; line-height: 2; color: inherit; background: #fff; }
-#under { flex: 2; min-height: 0; overflow: auto; border-top: 1px solid var(--line); background: var(--soft); padding: 8px 16px; }
-#changes { white-space: pre-wrap; font-size: 16px; line-height: 2; margin: 4px 0 10px; }
-del { background: #ffd9d5; color: #8f1010; }
-ins { background: #cdeed8; color: #0c5333; text-decoration: none; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--blue); }
+.tabs { display: flex; background: var(--back); border-radius: 8px; padding: 3px; }
+.tabs button { border: 0; background: none; color: var(--dim); padding: 3px 11px; border-radius: 6px; }
+.tabs button[aria-selected=true] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px #0002; }
+
+#list { overflow: auto; padding: 6px; }
+#list button { display: flex; justify-content: space-between; gap: 6px; width: 100%; border: 0; background: none; text-align: left; padding: 5px 8px; border-radius: 6px; }
+#list button[aria-current=true] { background: var(--soft); font-weight: 600; }
+#list small { color: var(--dim); font-weight: 400; }
+#list .checked small { color: var(--go); }
+
+#paper { flex: 1; overflow: auto; background: #fff; }
+#sheet { position: relative; margin: 0 auto; width: 100%; }
+#sheet img { display: block; width: 100%; user-select: none; }
+body.drawing #sheet { cursor: crosshair; }
+.box { position: absolute; border: 1px solid var(--blue); padding: 0; background: none; border-radius: 0; }
+.box span { position: absolute; right: 100%; top: -2px; margin-right: 3px; font: 600 11px/1.2 system-ui, sans-serif; color: var(--blue); white-space: nowrap; }
+.box.head { border-color: var(--red); } .box.head span { color: var(--red); }
+.box.edge { border: 1px dashed var(--dim); } .box.edge span { color: var(--dim); }
+.box.free { border: 2px dashed #b45309; background: #f59e0b1a; } .box.free span { color: #b45309; }
+.box.on, .box:hover { background: #1d4ed81f; }
+.box.head.on, .box.head:hover { background: #c81e1e1a; }
+body.plain .box { display: none; }
+body.drawing .box { pointer-events: none; }
+#draft { position: absolute; border: 2px solid var(--blue); background: #1d4ed81f; pointer-events: none; }
+
+#text, #changes { flex: 1; overflow: auto; padding: 12px 18px 40vh 10px; }
+.block { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; margin-bottom: 8px; }
+.block > button { justify-self: end; align-self: start; margin-top: 9px; min-width: 25px; padding: 1px 6px; border: 0; border-radius: 10px; background: var(--soft); color: var(--blue); font: 600 11px/1.5 system-ui, sans-serif; }
+.block.changed > button { background: #cdeed8; color: #0c5333; }
+.block.on > button { background: var(--blue); color: #fff; }
+textarea { display: block; width: 100%; border: 1px solid transparent; border-radius: 6px; resize: none; overflow: hidden; padding: 1px 6px; background: none; color: inherit; }
+textarea, #changes, #frequent td { font-family: MonText, Pyidaungsu, "Myanmar MN", sans-serif; font-size: 17px; line-height: 1.95; }
+.block.head textarea { font-size: 24px; font-weight: 700; line-height: 1.7; }
+.block.edge textarea { color: var(--dim); }
+textarea:hover { border-color: var(--line); }
+.block.on textarea { background: #f5f8ff; border-color: #b9caf5; }
+textarea:focus-visible { outline: none; border-color: var(--blue); }
+.tools { grid-column: 2; display: none; gap: 4px 14px; padding: 4px 6px; flex-wrap: wrap; }
+.block.on .tools { display: flex; }
+.tools button { border: 0; background: none; padding: 0; color: var(--blue); font-size: 12.5px; }
+.tools button:disabled { color: var(--dim); }
+
+#changes { padding-left: 18px; }
+#diff { white-space: pre-wrap; margin: 8px 0 20px; }
+del { background: #ffd9d5; color: #8f1010; } ins { background: #cdeed8; color: #0c5333; text-decoration: none; }
 u { text-decoration: underline 2px #c98a00; text-underline-offset: 5px; }
-#key { color: var(--dim); }
-td { padding: 1px 18px 1px 0; font-size: 16px; }
+.key { color: var(--dim); margin: 0; }
+#frequent td { padding: 0 18px 0 0; font-size: 16px; }
+[hidden] { display: none !important; }
+
+footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 18px; padding: 0 4px 8px; color: var(--dim); font-size: 12.5px; }
+footer kbd { font: inherit; font-weight: 600; color: var(--ink); }
+#total { margin-left: auto; }
+#state { font-weight: 600; } #state.bad { color: var(--red); } #state.good { color: var(--go); font-weight: 400; }
 </style>
-<header>
-  <h1>Mon OCR feedback</h1><span id="total"></span><span id="state" role="status"></span>
-</header>
-<nav id="list" aria-label="Pages"></nav>
-<section>
-  <div class="bar"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button><span id="name"></span></div>
-  <div id="paper"><img id="image" alt="The page as printed"></div>
+<body class="list">
+<nav id="pages" class="panel" aria-label="Pages"><div class="bar"><h2>Pages</h2></div><div id="list"></div></nav>
+<section class="panel" aria-label="Page image">
+  <div class="bar"><h1 id="name"></h1><span id="unsearched" class="key" hidden>No blocks yet. To find them, run ./mon blocks in Terminal</span>
+    <span class="end"><label><input type="checkbox" id="boxes" checked>Show blocks</label><button id="draw" aria-pressed="false">Draw block</button></span></div>
+  <div id="paper"><div id="sheet"><img id="image" alt="The page as printed" draggable="false"></div></div>
 </section>
-<section id="right">
-  <div class="bar"><button id="done" class="main">Whole page is correct</button><button id="next">Next page</button><span id="use"></span></div>
-  <textarea id="text" spellcheck="false" aria-label="Text of the page"></textarea>
-  <div id="under">
-    <strong>Your changes</strong> <del>what the model read</del> <ins>your correction</ins>
-    <span id="key"><u>Underlined</u>: the Burmese letter (U+1004), which looks the same as Mon ၚ် (U+105A)</span>
-    <div id="changes"></div>
-    <details><summary>Most frequent errors on all pages</summary><table id="frequent"></table></details>
+<section class="panel" aria-label="Text">
+  <div class="bar"><h2>Text</h2><span id="state" role="status"></span>
+    <span class="end"><span class="tabs" role="tablist"><button role="tab" id="tab-text" aria-selected="true">Edit</button><button role="tab" id="tab-changes" aria-selected="false">Changes</button></span>
+    <button id="done" class="main">Mark page as correct</button></span></div>
+  <div id="text"></div>
+  <div id="changes" hidden>
+    <p class="key"><del>What the model read</del> <ins>Your correction</ins></p>
+    <p class="key"><u>Underlined</u>: Burmese င် (U+1004). It looks the same as Mon ၚ် (U+105A), so check which one is right.</p>
+    <div id="diff"></div>
+    <details><summary>Most frequent mistakes on all pages</summary><table id="frequent"></table></details>
   </div>
 </section>
+<footer>
+  <span><kbd>↑ ↓</kbd> change page</span><span><kbd id="mod">⌘↩</kbd> mark as correct, go to next</span><span><kbd>⌥↑ ⌥↓</kbd> move block</span>
+  <span><kbd>↩</kbd> edit block</span><span><kbd>↩ ↩</kbd> split block</span><span><kbd>Delete</kbd> remove block</span><span><kbd>D</kbd> draw block</span><span><kbd>P</kbd> page list</span>
+  <span><kbd>Esc</kbd> stop typing</span><span><kbd>Ctrl+wheel</kbd> zoom</span><span id="total"></span>
+</footer>
 <script>
-const $ = id => document.getElementById(id);
-const LABEL = { new: "", draft: "draft", checked: "checked" };
-let pages = [], current = null, timer = 0, zoom = 100, dirty = false, queue = Promise.resolve();
+const $ = id => document.getElementById(id), body = document.body;
+let pages = [], current = null, blocks = [], free = [], read = new Set(), on = -1;
+let timer = 0, zoom = 100, dirty = false, drawing = null, undo = null, queue = Promise.resolve();
+const HEAD = /^(Section-Header|Title)$/, EDGE = /^Page-(Header|Footer)$/;
+const kind = label => HEAD.test(label) ? " head" : EDGE.test(label) ? " edge" : "";
 
-function say(text, bad = false) { $("state").textContent = text; $("state").classList.toggle("bad", bad); }
+function el(tag, props = {}, ...children) { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; }
 
-async function ask(url, body) {
+function say(text, tone = "", action = null) {
+  $("state").replaceChildren(text);
+  $("state").className = tone;
+  if (action) $("state").append(" ", el("button", { textContent: "Undo", onclick: action }));
+}
+
+async function ask(url, sent) {
   let r;
   try {
-    r = await fetch(url, body && { method: "POST", headers: { "X-Mon-Feedback": "1" }, body: JSON.stringify(body) });
+    r = await fetch(url, sent && { method: "POST", headers: { "X-Mon-Feedback": "1" }, body: JSON.stringify(sent) });
   } catch {
-    throw new Error("Not saved: ./mon feedback has stopped. Start it again and keep this window open");
+    throw new Error("Not saved. ./mon feedback has stopped: start it again and keep this window open");
   }
   const data = await r.json();
   if (!r.ok) throw new Error(data.error);
   return data;
 }
 
+// ---------------------------------------------------------------- pages and saving
+
 async function refresh() {
-  const data = await ask("/pages");
+  const data = await ask("/pages"), s = data.summary;
   pages = data.pages;
-  const s = data.summary;
-  $("total").textContent = `${s.checked} of ${pages.length} pages checked (${s.train} for training, ${s.test} for testing), ${s.drafts} drafts, ${s.corrections} corrections`;
+  $("total").textContent = `${s.checked} of ${pages.length} pages correct (${s.train} for training, ${s.test} for testing) · ${s.drafts} started`;
   $("list").replaceChildren(...pages.map(p => {
-    const b = document.createElement("button"), small = document.createElement("small");
-    b.append(p.name, small); small.textContent = LABEL[p.status]; b.className = p.status;
+    const b = el("button", { className: p.status, onclick: () => open(p.id) }, p.name,
+      el("small", { textContent: { new: "", draft: "started", checked: "✓" }[p.status] }));
+    if (p.status === "checked") b.setAttribute("aria-label", p.name + ", correct");
     b.setAttribute("aria-current", p.id === current);
-    b.onclick = () => open(p.id);
     return b;
   }));
-  $("frequent").replaceChildren(...s.frequent.map(([read, right, n]) => {
-    const tr = document.createElement("tr");
-    for (const t of [read, "→", right, n]) tr.insertCell().textContent = t === "" ? "∅" : t === " " ? "␣" : t;
+  $("frequent").replaceChildren(...s.frequent.map(([was, right, n]) => {
+    const tr = el("tr");
+    for (const t of [was, "→", right, n]) tr.insertCell().textContent = t === "" ? "∅" : t === " " ? "␣" : t;
     return tr;
   }));
 }
 
-function show(p) {
-  $("changes").innerHTML = p.changes;   // escaped by feedback.py
-  const at = $("text").selectionStart / Math.max(1, $("text").value.length);   // show the part being edited
-  $("under").scrollTop = $("changes").offsetTop - $("under").offsetTop + at * $("changes").offsetHeight - $("under").clientHeight / 2;
-  $("use").textContent = p.status === "checked" ? (p.use === "test" ? "Checked. Kept for testing" : "Checked. For training") : "";
+function status(p) {
+  $("diff").innerHTML = p.changes;   // escaped by feedback.py
+  free = p.free;
+  if (p.message) say(p.message, "bad");
+  else say(p.status === "checked" ? (p.use === "test" ? "✓ Correct. Kept for testing" : "✓ Correct. For training") : p.status === "draft" ? "Saved" : "", "good");
 }
 
 // Saves run one after another, so that an older text never replaces a newer one.
 function save(checked) {
   clearTimeout(timer);
-  const id = current, text = $("text").value;
+  const id = current, sent = JSON.stringify(blocks), same = () => id === current && JSON.stringify(blocks) === sent;
   dirty = false;
   return queue = queue.then(async () => {
-    say("Saving…");
+    if (id === current) say("Saving…");
     try {
-      const p = await ask("/save", { id, text, checked });
-      if (id === current) {
-        show(p);
-        if (checked && $("text").value === text) $("text").value = p.text;
-      }
-      say(p.message || (checked ? "Saved as checked" : "Draft saved"), !!p.message);
+      const p = await ask("/save", { id, blocks: JSON.parse(sent), checked });
       await refresh();
+      if (id !== current) return !p.message;
+      if (checked && same()) { blocks = p.blocks; status(p); render(); }
+      else { status(p); if (!same()) say("…"); drawBoxes(); }
       return !p.message;
     } catch (e) {
       if (id === current) dirty = true;
-      say(e.message, true);
+      say(e.message, "bad");
       return false;
     }
   });
 }
 
+function changed(wait = 900) { dirty = true; say("…"); clearTimeout(timer); timer = setTimeout(() => save(false), wait); }
+
 async function open(id) {
   if (dirty && !await save(false)) return;
   try {
     const p = await ask("/page?id=" + encodeURIComponent(id));
-    current = id;
-    $("text").value = p.text; $("text").setSelectionRange(0, 0); $("text").scrollTop = 0; $("paper").scrollTop = 0;
+    current = id; on = -1; undo = null; blocks = p.blocks; read = new Set(p.read);
     $("image").src = "/image?id=" + encodeURIComponent(id);
-    $("name").textContent = p.name;
-    show(p); say("");
+    $("name").textContent = p.name; $("unsearched").hidden = p.searched;
+    $("text").scrollTop = $("changes").scrollTop = $("paper").scrollTop = 0;
+    status(p); render();
     await refresh();
-    document.querySelector("nav [aria-current=true]")?.scrollIntoView({ block: "nearest" });
-  } catch (e) { say(e.message, true); }
+    document.querySelector("#list [aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  } catch (e) { say(e.message, "bad"); }
 }
+
+function step(n) { const p = pages[pages.findIndex(p => p.id === current) + n]; if (p) open(p.id); }
 
 function next() {
   const i = pages.findIndex(p => p.id === current);
   const p = [...pages.slice(i + 1), ...pages.slice(0, i)].find(p => p.status !== "checked");
-  p ? open(p.id) : say("Every page is checked");
+  p ? open(p.id) : say("Every page is correct", "good");
 }
 
-function resize(to) { zoom = Math.min(400, Math.max(40, to)); $("image").style.width = zoom + "%"; }
+// ---------------------------------------------------------------- blocks
 
-$("text").oninput = () => { dirty = true; say("…"); clearTimeout(timer); timer = setTimeout(() => save(false), 900); };
+function render() {
+  const top = $("text").scrollTop;
+  $("text").replaceChildren(...blocks.map((b, i) => {
+    const area = el("textarea", { value: b.text, spellcheck: false, rows: 1, ariaLabel: `Block ${i + 1}` });
+    const row = el("div", { className: "block" + kind(b.label) }, el("button", { textContent: i + 1, tabIndex: -1, title: "Show in the picture", onclick: () => { document.activeElement.blur(); select(i, "box"); } }), area,
+      el("div", { className: "tools" },
+        el("button", { textContent: "Join with previous", disabled: !i, onclick: () => join(i) }),
+        el("button", { textContent: "Move up", disabled: !i, onclick: () => move(i, -1) }),
+        el("button", { textContent: "Move down", disabled: i === blocks.length - 1, onclick: () => move(i, 1) }),
+        el("button", { textContent: "Remove", onclick: () => remove(i) })));
+    row.classList.toggle("changed", !read.has(b.text));
+    area.onfocus = () => select(i, "box");
+    area.oninput = () => { b.text = area.value; fit(area); row.classList.toggle("changed", !read.has(b.text)); changed(); };
+    area.onkeydown = e => typing(e, area, i);
+    return row;
+  }));
+  document.querySelectorAll("textarea").forEach(fit);
+  $("text").scrollTop = top;
+  drawBoxes();
+  if (on >= 0) select(Math.min(on, blocks.length - 1));
+}
+
+function fit(area) { area.style.height = "0"; area.style.height = area.scrollHeight + 2 + "px"; }
+
+function drawBoxes() {
+  document.querySelectorAll(".box").forEach(b => b.remove());
+  const seen = new Map();   // several paragraphs can be in one box
+  blocks.forEach((b, i) => b.boxes.forEach(q => { const k = q.join(); seen.set(k, { q, label: b.label, of: [...(seen.get(k)?.of || []), i] }); }));
+  const add = (q, name, cls, title, onclick) => {
+    const e = el("button", { className: "box" + cls, title, tabIndex: -1, onclick }, el("span", { textContent: name }));
+    Object.assign(e.style, { left: q[0] / 10 + "%", top: q[1] / 10 + "%", width: (q[2] - q[0]) / 10 + "%", height: (q[3] - q[1]) / 10 + "%" });
+    $("sheet").append(e);
+    return e;
+  };
+  for (const { q, label, of } of seen.values()) {
+    const name = of.length > 1 ? `${of[0] + 1}–${of.at(-1) + 1}` : of[0] + 1;
+    add(q, name, kind(label), "", () => select(of.includes(on) ? of[(of.indexOf(on) + 1) % of.length] : of[0], "row")).dataset.of = of.join();
+  }
+  for (const f of free) add(f.box, "+", " free", "No text belongs to this block. Click to add it", () => insert(f.box, f.label));
+  mark();
+}
+
+function mark() {
+  document.querySelectorAll(".block").forEach((e, i) => e.classList.toggle("on", i === on));
+  document.querySelectorAll(".box[data-of]").forEach(e => e.classList.toggle("on", e.dataset.of.split(",").includes(String(on))));
+}
+
+function select(i, show) {
+  on = i; mark();
+  const row = $("text").children[i];
+  if (show === "row") { document.activeElement.blur(); tab("text"); row.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  if (show === "text") { tab("text"); row.scrollIntoView({ block: "center" }); row.querySelector("textarea").focus({ preventScroll: true }); }
+  if (show === "box") document.querySelector(".box.on")?.scrollIntoView({ block: "nearest" });
+}
+
+function edit(change, message = "") {
+  const before = { id: current, blocks: structuredClone(blocks), on };
+  change(); render(); changed(message ? 0 : 900);
+  if (!message) return;
+  const back = () => { if (before.id === current) { blocks = before.blocks; on = before.on; render(); changed(); } };
+  queue.then(() => setTimeout(() => queue.then(() => before.id === current && !dirty && say(message, "", back))));
+}
+
+function focus(i, at) { select(i, "text"); $("text").children[i].querySelector("textarea").setSelectionRange(at, at); }
+
+function join(i) {
+  if (!i) return;
+  const a = blocks[i - 1], b = blocks[i], at = a.text.length + 1;
+  edit(() => { blocks.splice(i - 1, 2, { ...a, text: `${a.text} ${b.text}`, boxes: [...a.boxes, ...b.boxes.filter(q => !a.boxes.some(p => p.join() === q.join()))] }); on = i - 1; });
+  focus(i - 1, at);
+}
+
+function split(i, at) {
+  const b = blocks[i], parts = [b.text.slice(0, at).trimEnd(), b.text.slice(at).trimStart()];
+  if (!parts[0] || !parts[1]) return;
+  edit(() => { blocks.splice(i, 1, ...parts.map(text => ({ ...b, text }))); on = i + 1; });
+  focus(i + 1, 0);
+}
+
+function move(i, by) {
+  if (!blocks[i + by]) return;
+  const typing = document.activeElement.tagName === "TEXTAREA", at = typing ? document.activeElement.selectionStart : 0;
+  edit(() => { blocks.splice(i + by, 0, ...blocks.splice(i, 1)); on = i + by; });
+  if (typing) focus(i + by, at); else $("text").children[i + by].scrollIntoView({ block: "nearest" });
+}
+
+function remove(i) {
+  if (blocks.length < 2) return say("A page needs at least one block", "bad");
+  edit(() => { blocks.splice(i, 1); }, `Block ${i + 1} removed.`);
+}
+
+function insert(box, label = "Text") {
+  // After the last block that starts above it in the same column.
+  const near = b => b.boxes.some(q => q[1] <= box[1] && Math.min(q[2], box[2]) > Math.max(q[0], box[0]));
+  const i = blocks.findLastIndex(near) + 1;
+  free = free.filter(f => f.box !== box);
+  blocks.splice(i, 0, { text: "", label, boxes: [box] }); on = i;   // saved when something is typed
+  render(); focus(i, 0);
+}
+
+function typing(e, area, i) {
+  const { selectionStart: a, selectionEnd: b, value } = area;
+  if (e.key === "Backspace" && a === 0 && b === 0) {
+    e.preventDefault();
+    if (value) join(i); else if (blocks.length > 1) { blocks.splice(i, 1); on = Math.max(0, i - 1); render(); focus(on, blocks[on].text.length); changed(); }
+  } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && a === b && (value[a - 1] === "\n" || value[a] === "\n")) {
+    e.preventDefault(); split(i, a);
+  } else if (e.key === "ArrowUp" && !e.altKey && a === 0 && b === 0 && i) { e.preventDefault(); focus(i - 1, blocks[i - 1].text.length); }
+  else if (e.key === "ArrowDown" && !e.altKey && a === value.length && blocks[i + 1]) { e.preventDefault(); focus(i + 1, 0); }
+}
+
+// ---------------------------------------------------------------- picture
+
+function resize(to) { zoom = Math.min(400, Math.max(30, to)); $("sheet").style.width = zoom + "%"; }
+
+function setDrawing(yes) {
+  body.classList.toggle("drawing", yes); $("draw").setAttribute("aria-pressed", yes);
+  if (yes) { $("boxes").checked = true; body.classList.remove("plain"); say("Drag around the text in the picture"); } else { $("draft")?.remove(); drawing = null; }
+}
+
+const point = e => { const r = $("sheet").getBoundingClientRect(), lim = v => Math.round(Math.min(1000, Math.max(0, v * 1000)));
+  return [lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height)]; };
+const corners = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+
+$("sheet").onpointerdown = e => {
+  if (!body.classList.contains("drawing")) return;
+  e.preventDefault(); drawing = point(e); $("sheet").setPointerCapture(e.pointerId); $("sheet").append(el("div", { id: "draft" }));
+};
+$("sheet").onpointermove = e => {
+  if (!drawing) return;
+  const q = corners(drawing, point(e));
+  Object.assign($("draft").style, { left: q[0] / 10 + "%", top: q[1] / 10 + "%", width: (q[2] - q[0]) / 10 + "%", height: (q[3] - q[1]) / 10 + "%" });
+};
+$("sheet").onpointerup = e => {
+  if (!drawing) return;
+  const q = corners(drawing, point(e));
+  setDrawing(false); say("");
+  if (q[2] - q[0] > 5 && q[3] - q[1] > 5) insert(q);
+};
+$("paper").addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); resize(zoom * Math.exp(-e.deltaY / 200)); } }, { passive: false });
+
+// ---------------------------------------------------------------- buttons and keys
+
+function tab(name) {
+  for (const t of ["text", "changes"]) { $(t).hidden = t !== name; $("tab-" + t).setAttribute("aria-selected", t === name); }
+  if (name === "text") document.querySelectorAll("textarea").forEach(fit);
+}
+
+function pageList(yes) { body.classList.toggle("list", yes); try { localStorage.list = yes ? "1" : ""; } catch {} document.querySelectorAll("textarea").forEach(fit); }
+
+$("tab-text").onclick = () => tab("text");
+$("tab-changes").onclick = async () => { if (dirty) await save(false); tab("changes"); };
 $("done").onclick = () => save(true);
-$("next").onclick = next;
-$("in").onclick = () => resize(zoom * 1.25);
-$("out").onclick = () => resize(zoom / 1.25);
-$("fit").onclick = () => resize(100);
+$("draw").onclick = () => setDrawing(!body.classList.contains("drawing"));
+$("boxes").onchange = e => body.classList.toggle("plain", !e.target.checked);
+addEventListener("resize", () => document.querySelectorAll("textarea").forEach(fit));
 addEventListener("keydown", e => {
-  if (!(e.metaKey || e.ctrlKey)) return;
-  if (e.key === "s") { e.preventDefault(); save(false); }
-  if (e.key === "Enter") { e.preventDefault(); save(true).then(ok => ok && next()); }
+  const command = e.metaKey || e.ctrlKey, inText = e.target.tagName === "TEXTAREA";
+  const run = f => { e.preventDefault(); f(); };
+  if (command && e.key === "s") return run(() => save(false));
+  if (command && e.key === "Enter") return run(() => save(true).then(ok => ok && next()));
+  if (command) return;
+  if (e.altKey && on >= 0 && (e.key === "ArrowUp" || e.key === "ArrowDown")) return run(() => move(on, e.key === "ArrowUp" ? -1 : 1));
+  if (e.key === "Escape") { setDrawing(false); document.activeElement.blur(); return; }
+  if (inText || e.altKey) return;
+  if (e.key === "Enter" && on >= 0 && !e.target.closest(".bar, .tools, #list, #state")) return run(() => focus(on, blocks[on].text.length));
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") run(() => step(e.key === "ArrowUp" ? -1 : 1));
+  else if ((e.key === "Delete" || e.key === "Backspace") && on >= 0) run(() => remove(on));
+  else if (e.code === "KeyD") run(() => setDrawing(!body.classList.contains("drawing")));
+  else if (e.code === "KeyP") run(() => pageList(!body.classList.contains("list")));
 });
 addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
-refresh().then(() => open((pages.find(p => p.status !== "checked") || pages[0]).id)).catch(e => say(e.message, true));
+
+if (!/Mac/.test(navigator.platform)) $("mod").textContent = "Ctrl+Enter";
+try { if (localStorage.list === "") pageList(false); } catch {}
+document.fonts.load("17px MonText").finally(() => refresh().then(() => open((pages.find(p => p.status !== "checked") || pages[0]).id)).catch(e => say(e.message, "bad")));
 </script>
+</body>
 </html>

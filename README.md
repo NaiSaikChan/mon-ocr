@@ -167,10 +167,13 @@ The merged model also works with the standalone script: `python mon_ocr.py --pag
 
 ```bash
 ./mon page page1.png page2.png   # read some pages
+./mon blocks                     # find the paragraphs in the pictures, about 11 seconds a page on an M4
 ./mon feedback                   # compare and correct them in the browser
 ```
 
-`./mon feedback` shows each page next to the text that was read from it. Correct the text and press **Whole page is correct** when all of it matches the picture. Your changes are saved while you type, but only pages marked as correct are used, because one wrong line on a page teaches the model that mistake. Mark pages without any mistake too.
+`./mon feedback` shows each page next to the text that was read from it. Every paragraph is a numbered block with the same number in the picture. Click a block to see where it belongs, and click its text to correct it. There are no blank lines to type: press Enter twice to split a block, and Backspace at its start to join it with the one before. An orange **+** in the picture marks text that the model probably skipped.
+
+Press **Mark page as correct** when all of the page matches the picture. Your changes are saved while you type, but only pages marked as correct are used, because one wrong line on a page teaches the model that mistake. Mark pages without any mistake too.
 
 - **Where it goes:** `input/feedback/`. Git ignores this folder, and nothing leaves your computer. There is no other copy, so back it up.
 - **What it is used for:** four of every five checked pages are for training. The fifth is for testing only, to show whether the next model really improved.

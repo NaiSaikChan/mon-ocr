@@ -3,14 +3,13 @@
 Each corrected page is three files in input/feedback/ (never in Git):
   NAME.png    a copy of the page image
   NAME.txt    the corrected text, a blank line between paragraphs
-  NAME.json   what the model had read, and whether a person has checked the whole page
+  NAME.json   what the model had read, where each paragraph is, and whether a person has checked the whole page
 
 Only checked pages are used. Most go to `./mon render final`; every fifth one is kept for `./mon eval feedback`.
 """
 
 from __future__ import annotations
 
-import hashlib
 import html
 import json
 import re
@@ -26,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from rapidfuzz.distance import Levenshtein
 
+from . import blocks as layout
 from .config import INPUT, ROOT, rel, write_json
 from .evaluate import bare
 from .render_page import page_target, real_pages
@@ -34,6 +34,7 @@ from .text import clean_text, syllables
 FOLDER = INPUT / "feedback"
 SOURCES = "sources.json"  # written by `./mon page` next to the text files: which image each one came from
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+PICTURES = ("Image", "Picture", "Figure")  # blocks without text
 TEST_EVERY = 5  # one checked page in five is for testing only
 PORT = 8765
 
@@ -119,7 +120,7 @@ class Store:
     def __init__(self, out_dir: Path):
         self.lock = threading.Lock()
         self.pages: dict[str, dict] = {}
-        tests = {hashlib.sha256(p.read_bytes()).hexdigest() for p, _ in real_pages("test")}
+        tests = {layout.image_id(p) for p, _ in real_pages("test")}
         saved = {e["sha256"]: e for e in entries()}
         self.no_image = self.for_testing = 0
         for e in saved.values():
@@ -129,7 +130,7 @@ class Store:
             if not img or img.suffix.lower() not in IMAGE_TYPES:
                 self.no_image += 1
                 continue
-            sha = hashlib.sha256(img.read_bytes()).hexdigest()
+            sha = layout.image_id(img)
             if sha in tests:
                 self.for_testing += 1
                 continue
@@ -143,26 +144,27 @@ class Store:
                 "source": rel(img), "model": model, "read": text, "text": text, "status": "new", "use": None,
                 "image_path": img})
 
-    def save(self, page_id: str, text: str, checked: bool) -> str:
-        """Keep a correction. Returns a message for the reader, or ""."""
+    def save(self, page_id: str, sent: list[dict], checked: bool) -> str:
+        """Keep a correction: blocks of {"text", "label", "boxes"} in reading order. Returns a message, or ""."""
         with self.lock:
             page = self.pages[page_id]
-            if not text.strip():
-                raise ValueError("The text is empty, so it was not saved")
+            parts = [(t, place(b)) for b in sent for t in paragraphs(clean_text(b["text"]) if checked else b["text"])]
+            if not parts:
+                raise ValueError("The page has no text, so it was not saved")
+            text, places = "\n\n".join(t for t, _ in parts), [p for _, p in parts]
             message = ""
             if checked:
-                text = clean_text(text)
                 if page["use"] is None:
                     given = sum(p["use"] is not None for p in self.pages.values())
                     page["use"] = "test" if given % TEST_EVERY == TEST_EVERY - 1 else "train"
                 if page["use"] == "train" and (same := overlap(text, held_out())):
-                    message = f"Saved, but it will not be trained on: the same text is in {same}, which is for testing only"
+                    message = f"Saved, but not used for training: {same} has the same text and is for testing only"
             FOLDER.mkdir(parents=True, exist_ok=True)
             copy = FOLDER / page["image"]
             if not copy.exists():
                 shutil.copyfile(page["image_path"], copy)
                 page["image_path"] = copy
-            page |= {"text": text, "status": "checked" if checked else "draft",
+            page |= {"text": text, "places": places, "status": "checked" if checked else "draft",
                      "updated": datetime.now().astimezone().isoformat(timespec="seconds")}
             replace(FOLDER / f"{page_id}.txt", text + "\n")
             record = {k: v for k, v in page.items() if k not in ("text", "image_path")}
@@ -171,6 +173,39 @@ class Store:
                 with (FOLDER / "history.jsonl").open("a", encoding="utf-8") as fh:
                     fh.write(json.dumps({"id": page_id, "time": page["updated"], "text": text}, ensure_ascii=False) + "\n")
             return message
+
+
+def paragraphs(text: str) -> list[str]:
+    return [p.strip("\n") for p in re.split(r"\n\s*\n", text) if p.strip()]
+
+
+def with_boxes(page: dict) -> list[dict]:
+    """The paragraphs of a page, each with its label and its boxes in the picture (thousandths of the page)."""
+    texts, places = paragraphs(page["text"]), page.get("places")
+    if not places or len(places) != len(texts) or not any(p["boxes"] for p in places):  # not placed yet
+        found = [b for b in layout.known(page["sha256"]) or [] if b["label"] not in PICTURES]
+        matches = layout.match([len(t) for t in texts], [b["count"] for b in found])
+        largest = lambda k: max((found[i] for i in k), key=lambda b: b["count"])
+        places = [{"label": largest(k)["label"] if k else "Text", "boxes": [found[i]["box"] for i in k]}
+                  for k in matches]
+    return [{"text": t, **p} for t, p in zip(texts, places)]
+
+
+def without_text(page: dict, used: list[list[int]]) -> list[dict]:
+    """Blocks that the model saw in the picture, but that no paragraph belongs to."""
+    def covered(a, b):
+        w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+        return w > 0 and h > 0 and w * h >= (a[2] - a[0]) * (a[3] - a[1]) / 2
+    return [{"label": b["label"], "box": b["box"]} for b in layout.known(page["sha256"]) or []
+            if b["label"] not in PICTURES and not any(covered(b["box"], u) for u in used)]
+
+
+def place(block: dict) -> dict:
+    """Label and boxes that the browser sent, checked."""
+    boxes = [[int(v) for v in b] for b in block.get("boxes", [])]
+    if any(len(b) != 4 or not (0 <= b[0] < b[2] <= 1000 and 0 <= b[1] < b[3] <= 1000) for b in boxes):
+        raise ValueError("A block has a wrong position, so the page was not saved")
+    return {"label": str(block.get("label", "Text")), "boxes": boxes}
 
 
 def replace(path: Path, text: str):
@@ -244,8 +279,11 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def view(self, page: dict) -> dict:
-        return {k: page[k] for k in ("id", "name", "status", "use", "text")} | {
-            "changes": changes_html(page["read"], page["text"])}
+        found = with_boxes(page)
+        return {k: page[k] for k in ("id", "name", "status", "use")} | {
+            "blocks": found, "free": without_text(page, [b for p in found for b in p["boxes"]]),
+            "searched": layout.known(page["sha256"]) is not None,
+            "read": paragraphs(page["read"]), "changes": changes_html(page["read"], page["text"])}
 
     def do_GET(self):
         if not self.allowed():
@@ -272,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             sent = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            message = self.store.save(sent["id"], sent["text"], bool(sent["checked"]))
+            message = self.store.save(sent["id"], sent["blocks"], bool(sent["checked"]))
             self.reply({**self.view(self.store.pages[sent["id"]]), "message": message})
         except (ValueError, KeyError, TypeError) as e:
             self.reply({"error": str(e)}, status=400)
@@ -296,6 +334,8 @@ def main(out_dir: str, port: int = PORT, open_browser: bool = True):
         print(f"{store.for_testing} text files left out: their pages are in input/pages/test/")
     if not store.pages:
         sys.exit(f"Nothing to check in {out_dir}/ yet. Read some pages first: ./mon page page1.png")
+    if missing := sum(layout.known(p["sha256"]) is None for p in store.pages.values()):
+        print(f"{missing} pages have no blocks in the picture yet. To find them, about 11 seconds a page: ./mon blocks")
     server = serve(store, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"{len(store.pages)} pages to check at {url}\nCorrections are saved in {rel(FOLDER)}/. Press Ctrl-C here to stop.",
