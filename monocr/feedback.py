@@ -184,7 +184,8 @@ def with_boxes(page: dict) -> list[dict]:
     texts, places = paragraphs(page["text"]), page.get("places")
     if not places or len(places) != len(texts) or not any(p["boxes"] for p in places):  # not placed yet
         found = [b for b in layout.known(page["sha256"]) or [] if b["label"] not in PICTURES]
-        matches = layout.match([len(t) for t in texts], [b["count"] for b in found])
+        lengths = [len(t) for t in texts]
+        matches = layout.match(lengths, layout.sizes(found, sum(lengths)))
         largest = lambda k: max((found[i] for i in k), key=lambda b: b["count"])
         places = [{"label": largest(k)["label"] if k else "Text", "boxes": [found[i]["box"] for i in k]}
                   for k in matches]

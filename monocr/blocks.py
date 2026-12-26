@@ -21,6 +21,7 @@ from .render_page import LAYOUT_PROMPT, up_factor
 FOLDER = WORK / "blocks"
 ENTRY = re.compile(r'"label":\s*"([^"]+)",\s*"bbox":\s*"(\d+) (\d+) (\d+) (\d+)",\s*"count":\s*(\d+)')
 MAX_TOKENS = 2500
+LONG = 350  # characters
 NOT_FOUND = 0.25  # cost of a paragraph without a box, or a box without a paragraph
 JOINED = 0.18  # cost of each paragraph or box beyond the first in one match
 
@@ -42,6 +43,18 @@ def parse(raw: str) -> list[dict]:
 def known(sha: str) -> list[dict] | None:
     f = FOLDER / f"{sha}.json"
     return json.loads(f.read_text(encoding="utf-8"))["blocks"] if f.exists() else None
+
+
+def sizes(blocks: list[dict], total: int) -> list[int]:
+    """The number of characters in each block, when the page has `total` characters.
+
+    The model counts short blocks well, but long ones badly: from about 350 on, it answers 420 or 2200 for almost any
+    length. So the size of the box decides there, and wherever the box is far too large for the count.
+    """
+    area = lambda b: (b["box"][2] - b["box"][0]) * (b["box"][3] - b["box"][1])
+    density = total / max(1, sum(map(area, blocks)))
+    by_area = [round(area(b) * density) for b in blocks]
+    return [a if b["count"] >= LONG or a > LONG and a > 2 * b["count"] else b["count"] for a, b in zip(by_area, blocks)]
 
 
 def match(lengths: list[int], counts: list[int]) -> list[list[int]]:

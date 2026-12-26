@@ -76,6 +76,8 @@ class FeedbackTest(unittest.TestCase):
         self.assertEqual(blocks.match([300, 200], [300, 900, 200]), [[0], [2]])  # text that was not read
         self.assertEqual(blocks.match([100, 410, 310], [100, 330, 410, 310]), [[0], [2], [3]])  # not part of its neighbour
         self.assertEqual(blocks.match([50], []), [[]])
+        big = [{"box": [0, 0, 10, 100], "count": 100}, {"box": [0, 100, 10, 800], "count": 420}]
+        self.assertEqual(blocks.sizes(big, 800), [100, 700])  # the model cannot count long blocks
         raw = '[{"label": "Text", "bbox": "10 20 30 40", "count": 50}, {"label": "Text", "bbox": "30 20 10 40", "count": 9}, {"la'
         self.assertEqual(blocks.parse(raw), [{"label": "Text", "box": [10, 20, 30, 40], "count": 50}])
 

@@ -112,7 +112,7 @@ Each corrected page is three files with the same name:
 
 1. The program finds the image of a text through `output/sources.json`, which `./mon page` writes. Without it, it looks for an image with the same name next to the text or in `input/pages/`.
 2. A page is recognized by the content of its image, so reading it again does not ask for the same correction twice.
-3. `./mon blocks` asks the model for the layout of each page: a box, a label and a rough character count for each block, but no text. The answers are kept in `work/blocks/`. `match` in `blocks.py` compares these counts with the lengths of the paragraphs, both in reading order, to find which paragraph is in which box. A box that no paragraph belongs to is shown as text that may have been skipped.
+3. `./mon blocks` asks the model for the layout of each page: a box, a label and a rough character count for each block, but no text. The answers are kept in `work/blocks/`. `match` in `blocks.py` compares these counts (for long blocks the size of the box, because the model counts those badly) with the lengths of the paragraphs, both in reading order, to find which paragraph is in which box. A box that no paragraph belongs to is shown as text that may have been skipped.
 4. When a person splits, joins or moves blocks, the boxes go with the text and are saved in `places`.
 5. Drafts are never used. A page becomes training or test material when a person marks it as correct.
 6. Before training, the text is compared with all test material, in pieces of 12 letters. If half of a test text is found in a page, the page is left out. This also works when the two are different scans.
