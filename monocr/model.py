@@ -7,7 +7,7 @@ import warnings
 from pathlib import Path
 
 import torch
-from transformers import AutoModelForImageTextToText, AutoProcessor
+from transformers import AutoModelForImageTextToText, AutoProcessor, StoppingCriteria
 from transformers.utils import logging as hf_logging
 
 from . import kernel as kernels
@@ -78,33 +78,61 @@ def to_device(batch, device: str):
     return {k: v.to(device) for k, v in inputs.items()}, where.to(device), labels.to(device)
 
 
+class LoopStop(StoppingCriteria):
+    """Ends an answer that only repeats itself: its last 400 tokens have a period of at most 130."""
+
+    def __init__(self, rows: int, pad: int):
+        self.steps, self.hit, self.ended = 0, [False] * rows, {EOS_ID, pad}
+
+    def __call__(self, ids, scores, **kwargs):
+        self.steps += 1
+        done = torch.zeros(ids.shape[0], dtype=torch.bool, device=ids.device)
+        if self.steps > 450 and self.steps % 50 == 0:
+            for i, row in enumerate(ids[:, -400:].tolist()):
+                # A finished row is filled up with padding, which repeats too.
+                if not self.ended & set(row) and any(row[k:] == row[:-k] for k in range(1, 131)):
+                    done[i] = self.hit[i] = True
+        return done
+
+
 @torch.no_grad()
-def read_images(model, processor, recs: list[dict], batch: int, max_new_tokens: int, progress: bool = False) -> list[str]:
-    """OCR output (HTML) for each record, greedy decoding, longest first so memory problems show at once."""
+def generate(model, processor, images: list, prompts: list[str], max_new_tokens: int, stop_loops: bool = False) -> list[dict]:
+    """Greedy answers for one batch: {"out", "tokens", "loop", "cut"}. cut: stopped at the length limit."""
     tok = processor.tokenizer
-    order = sorted(range(len(recs)), key=lambda i: -recs[i].get("tokens", 0))
-    outs: list[str] = [""] * len(recs)
     was_training, side = model.training, tok.padding_side
     model.eval()
     tok.padding_side = "left"
+    stop = LoopStop(len(images), tok.pad_token_id)
     try:
-        for start in range(0, len(order), batch):
-            idx = order[start:start + batch]
-            enc = processor(text=[prompt_text(processor, recs[i]["prompt"]) for i in idx],
-                            images=[load_image(recs[i]["image_path"], recs[i].get("up", 1.0)) for i in idx],
-                            return_tensors="pt", padding=True).to(model.device)
-            gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True,
-                                 eos_token_id=EOS_ID, pad_token_id=tok.pad_token_id)
-            for i, ids in zip(idx, gen[:, enc["input_ids"].shape[1]:].tolist()):
-                ids = ids[:ids.index(EOS_ID)] if EOS_ID in ids else ids
-                outs[i] = tok.decode(ids, skip_special_tokens=False)
-            if progress:
-                print(f"\r  {min(start + batch, len(order))}/{len(order)}", end="", flush=True)
-        if progress:
-            print()
+        enc = processor(text=[prompt_text(processor, p) for p in prompts], images=images, return_tensors="pt",
+                        padding=True).to(model.device)
+        gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True, eos_token_id=EOS_ID,
+                             pad_token_id=tok.pad_token_id, stopping_criteria=[stop] if stop_loops else None)
     finally:
         tok.padding_side = side
         model.train(was_training)
+    out = []
+    for ids, loop in zip(gen[:, enc["input_ids"].shape[1]:].tolist(), stop.hit):
+        ended = EOS_ID in ids
+        ids = ids[:ids.index(EOS_ID)] if ended else [i for i in ids if i != tok.pad_token_id]
+        out.append({"out": tok.decode(ids, skip_special_tokens=False), "tokens": len(ids), "loop": loop,
+                    "cut": not ended and not loop})
+    return out
+
+
+def read_images(model, processor, recs: list[dict], batch: int, max_new_tokens: int, progress: bool = False) -> list[str]:
+    """OCR output (HTML) for each record, greedy decoding, longest first so memory problems show at once."""
+    order = sorted(range(len(recs)), key=lambda i: -recs[i].get("tokens", 0))
+    outs: list[str] = [""] * len(recs)
+    for start in range(0, len(order), batch):
+        idx = order[start:start + batch]
+        images = [load_image(recs[i]["image_path"], recs[i].get("up", 1.0)) for i in idx]
+        for i, answer in zip(idx, generate(model, processor, images, [recs[i]["prompt"] for i in idx], max_new_tokens)):
+            outs[i] = answer["out"]
+        if progress:
+            print(f"\r  {min(start + batch, len(order))}/{len(order)}", end="", flush=True)
+    if progress:
+        print()
     return outs
 
 

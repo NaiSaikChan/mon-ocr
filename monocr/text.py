@@ -6,6 +6,8 @@ import html
 import re
 import unicodedata
 
+from .language import burmese_letters
+
 # Exact prompt string Surya 2.5 sends for a cropped block (surya/inference/prompts.py).
 # The model was trained on this wording: do not paraphrase it.
 BLOCK_PROMPT = "OCR this block image to HTML."
@@ -61,7 +63,7 @@ def normalize(text: str) -> str:
     # Mon JHA (U+105B) is one letter: JA + medial YA is its look-alike spelling.
     text = text.replace("ဇျ", "ၛ")
     text = fix_wa_zero(text)
-    text = spacing(burmese_nga(text))
+    text = spacing(burmese_letters(burmese_nga(text)))
     text = _SPACES.sub(" ", text)
     return text.strip()
 
@@ -75,7 +77,7 @@ def burmese_nga(text: str) -> str:
     """NGA with asat and a tone mark is always Burmese: Mon spelling has no dot below or visarga after a final NGA.
 
     Fonts draw the Mon letter (U+105A) and the Burmese one (U+1004) the same there, so a reader cannot see the
-    difference. Without a tone mark nothing shows which language it is, and the letter stays as it was read.
+    difference. Without a tone mark, language.burmese_letters decides from the word and its neighbours.
     """
     return re.sub("\u105a(?=\u1037\u103a|\u103a[\u1037\u1038])", "\u1004", text)
 

@@ -37,8 +37,11 @@ def runtime(cfg: dict, stage: str) -> dict:
 
 
 def write_json(path: Path, obj):
+    """In one step, so that a stop in the middle leaves the old file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
 
 
 def rel(path: Path) -> str:

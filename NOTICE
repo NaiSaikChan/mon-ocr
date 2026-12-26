@@ -8,6 +8,9 @@ This project includes code adapted from:
 - Hugging Face Transformers (https://github.com/huggingface/transformers), Apache License 2.0:
   monocr/kernel.py is a changed version of `torch_chunk_gated_delta_rule`.
 
+monocr/syllables.json has numbers counted from the Mon and the Burmese Wikipedia (CC BY-SA 4.0,
+https://huggingface.co/datasets/wikimedia/wikipedia) with scripts/make_syllables.py. It contains no sentences.
+
 The text input/text/MonText4OCR.txt, the pages in input/pages/train and the fonts in input/fonts are not covered by the
 Apache License; see README.md, input/pages/README.md and input/fonts/README.md.
 Model weights are not part of this repository; see "License" in README.md.

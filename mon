@@ -7,7 +7,7 @@ fi
 # Pillow looks for libfribidi in /usr/local/lib only; Homebrew on Apple Silicon keeps it here.
 export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib:${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}"
 case "${1:-}" in
-  train|bench|eval|blocks)
+  train|bench|eval|blocks|pdf)
     # Keep the Mac awake while this runs (the screen may still turn off).
     command -v caffeinate >/dev/null && caffeinate -ims -w $$ & ;;
 esac

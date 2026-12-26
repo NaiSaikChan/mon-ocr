@@ -16,12 +16,12 @@ flowchart TB
         trainer["bench.py<br>train.py"]
     end
     subgraph use["3. Measure and read"]
-        reader["evaluate.py<br>read_page.py"]
+        reader["evaluate.py<br>read_page.py<br>read_pdf.py, margins.py"]
     end
     subgraph fix["4. Correct"]
         feedback["blocks.py<br>feedback.py<br>feedback.html"]
     end
-    shared["Shared: model.py, data.py, kernel.py, text.py, config.py, config.toml"]
+    shared["Shared: model.py, data.py, kernel.py, text.py, language.py, config.py, config.toml"]
     base["Surya OCR 2.5 + Mon LoRA adapter"]
     cli --> make & train & use & fix
     make -- "work/images" --> train
@@ -42,10 +42,13 @@ flowchart TB
 | `train.py` | Trains, and continues after a stop | `./mon train` |
 | `evaluate.py` | Measures errors, reads crops, merges the adapter into a full model | `./mon eval`, `ocr`, `merge` |
 | `read_page.py` | Reads whole pages into `.txt` files | `./mon page` |
+| `read_pdf.py` | Reads a book page by page, and checks the result | `./mon pdf` |
+| `margins.py` | Finds headers, footers and page numbers in the pictures of the pages | `./mon pdf` |
 | `blocks.py` | Finds where each paragraph is on a page | `./mon blocks` |
 | `feedback.py`, `feedback.html` | Show each page next to what was read, and keep the corrections | `./mon feedback` |
 | `status.py`, `doctor.py` | Show what is done; check the machine | `./mon status`, `doctor` |
 | `text.py` | Mon spelling rules and syllable breaks | shared |
+| `language.py`, `syllables.json` | Tells Mon from Burmese words, and gives Burmese words their own letters | shared |
 | `data.py` | Image sizes and batches | shared |
 | `model.py` | Loads Surya with an adapter, and reads images | shared |
 | `kernel.py` | One calculation of Surya, rewritten for Apple's GPU | shared |
@@ -89,6 +92,20 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 4. The output becomes plain text and goes through the rules in `text.py`.
 5. The text is saved in `output/`. If the output reached the length limit, the command prints a warning.
 
+## Reading a book
+
+`./mon pdf book.pdf` works on 64 pages at a time:
+
+1. `margins.py` draws the pages small and compares the lines at their edges with up to six pages before and after. A line whose picture comes back on two of them is a header or footer. So is a page number that half of them have at the same height. One match is not enough, because verses can repeat.
+2. Pages that a person marked as correct in `./mon feedback` are taken from there, if the picture is the same.
+3. The rest is drawn at 2 million pixels, cut to the part between header and footer, and read. The number of pages at once follows the measured speed and the memory (`Pace`).
+4. Each page is saved at once, with a record in `pages.json`, so a new start continues.
+5. The number of characters is compared with the text inside the PDF. That text can be in an old font: only its length counts, relative to the other pages of the book. If it varies too much, as in poor hidden text of a scan, it is not used.
+6. A page that is more than 4% off, or that repeats, is read again in two halves. If it repeated, print that shines through from the other side of the paper is removed first. The new text is kept only if it is better. The first one stays in `first_read/`.
+7. At the end, headers that are still in the text are left out of `NAME.txt`, by comparing first and last lines.
+
+The model is loaded in half precision with the adapter merged into it.
+
 ## Corrections
 
 ```mermaid
@@ -124,7 +141,9 @@ Each corrected page is three files with the same name:
 |---|---|---|
 | Train a LoRA adapter, not the whole model | Each version is about 107 MB, and training needs less memory | Reading always needs Surya too, unless the adapter is merged |
 | Train mostly on drawn images | The true text is known, and there is no limit to the number | Weaker on old scans that look unlike the drawings |
-| Read a page in one pass | Little code, and the model handles columns | The code cannot tell when text was skipped or repeated |
+| Read a page in one pass | Little code, and the model handles columns | Skipped text is only found in PDFs that hold text, by its length |
+| Find headers by comparing pages, not with the model's layout answer | Takes a fraction of a second a page instead of 11 seconds, and also finds the header of a book the model has not seen | A header that is printed once is not found |
+| Decide Mon or Burmese by rule, after reading | Can be checked and corrected without training | Unclear single words stay as they were read |
 | Four stages | Each can be checked alone, and training goes from easy to hard | They must run in order |
 | Fixed library versions | `kernel.py` replaces an internal part of transformers 5.17.0 | Every upgrade needs new checks |
 

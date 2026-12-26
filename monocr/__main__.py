@@ -45,6 +45,13 @@ def run():
     p.add_argument("images", nargs="+")
     p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
     p.add_argument("--out", default="output", help="folder for the text files (default: output)")
+    p = sub.add_parser("pdf", help="read a book (.pdf) page by page, without headers, footers and page numbers")
+    p.add_argument("pdf")
+    p.add_argument("--pages", default="", help="for example 1-30 or 1-30,45 (default: all)")
+    p.add_argument("--with", dest="model", choices=["base", *config.STAGES], default=None)
+    p.add_argument("--out", default="output/books", help="folder for the text (default: output/books)")
+    p.add_argument("--again", action="store_true", help="read pages again that were read before")
+    p.add_argument("--keep-margins", action="store_true", help="read headers, footers and page numbers too")
     p = sub.add_parser("blocks", help="find the paragraphs in the page images, to show them in ./mon feedback")
     p.add_argument("--with", dest="model", choices=config.PAGE_STAGES, default=None)
     p.add_argument("--out", default="output", help="folder with the text files of the pages (default: output)")
@@ -88,6 +95,10 @@ def run():
     elif a.cmd == "page":
         from . import read_page
         read_page.main(cfg, a.images, a.out, a.model)
+    elif a.cmd == "pdf":
+        from pathlib import Path
+        from . import read_pdf
+        read_pdf.main(cfg, Path(a.pdf), a.pages, a.out, a.model, a.again, a.keep_margins)
     elif a.cmd == "blocks":
         from pathlib import Path
         from . import blocks, feedback

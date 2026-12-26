@@ -157,11 +157,30 @@ Before you train on your own pages, check that each text file matches its pictur
 
 ```bash
 ./mon page page1.png      # read whole pages into output/*.txt
+./mon pdf book.pdf        # read a book into output/books/
 ./mon ocr image.png       # read a line or a paragraph
 ./mon merge final         # write a full model to runs/final/merged
 ```
 
 The merged model also works with the standalone script: `python mon_ocr.py --page --model runs/final/merged page1.png`
+
+#### Read a book
+
+```bash
+brew install poppler                    # once: the tools that open a PDF
+./mon pdf book.pdf --pages 1-30         # try some pages first
+./mon pdf book.pdf                      # then the rest: pages that were read are not read again
+```
+
+The text of each page goes to `output/books/book/page0001.txt`, and all pages together to `output/books/book.txt`.
+
+- **Headers, footers and page numbers are left out.** The program compares the edges of each page with the pages around it, and cuts off lines that come back. Use `--keep-margins` to read them too. Look at a few pages: a header that is printed only once, or that moves a lot in an old scan, can stay in the text.
+- **Speed follows your computer.** It starts with 4 pages at once, goes to 8 if that is faster, and goes back when the memory is full. Expect 15 to 35 seconds a page on an M4, and more for bad scans.
+- **Stop with Ctrl-C** at any time. The same command continues.
+- **Your corrections are used.** Pages that you marked as correct in `./mon feedback` are taken from there and not read again.
+- **Skipped text is looked for.** When the PDF holds text, even in an old font, its length is compared with what was read. Pages that differ, or that repeat in a loop, are read again in two halves. On old paper, print that shines through from the other side is removed first. The ones that still look wrong are listed at the end. For scanned books only loops can be found.
+
+Every page is read as a picture, also in Unicode PDFs, because their hidden text often has stacked letters missing.
 
 ### 6. Correct mistakes and train on them
 
@@ -192,6 +211,7 @@ You cannot reproduce the published model exactly from this repository. It was al
 ## Spelling in the output
 
 - `င` is mostly written as `ၚ`, because fonts draw `င်` and `ၚ်` the same. With a tone mark (`င့်`, `င်း`) the word is Burmese, so there it is always `င`.
+- In words that are clearly Burmese, Mon letters become the Burmese ones: `သၚ်တို့` → `သင်တို့`, `ပြုလီုသဖြင့်` → `ပြုလိုသဖြင့်`. Each word is judged by how often its syllables are found in Mon and in Burmese text, together with its neighbours. A single unclear word stays as it was read. `mon_ocr.py` does not have this rule.
 - A space is added where Mon or Burmese letters touch a bracket or an English word: `မန်(Mon)ဂှ်` becomes `မန် (Mon) ဂှ်`.
 - Look-alikes `ဝ` (letter) and `၀` (digit) are chosen from their neighbours.
 - Line breaks inside a paragraph are mostly not kept.
@@ -211,7 +231,7 @@ You cannot reproduce the published model exactly from this repository. It was al
 mon_ocr.py       standalone reader for the trained model
 mon, setup.sh    command entry point and Mac installer
 config.toml      settings
-monocr/          text rules, image rendering, training, evaluation, feedback
+monocr/          text rules, image rendering, training, evaluation, books, feedback
 docs/            how the code is organized: architecture.md
 scripts/         downloads of training text and fonts
 tests/           unit tests: .venv/bin/python -m unittest

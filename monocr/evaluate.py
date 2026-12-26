@@ -95,14 +95,20 @@ def newest_stage() -> str:
     return done[-1] if done else "base"
 
 
-def load(cfg: dict, name: str):
+def load(cfg: dict, name: str, fast: bool = False):
+    """`fast` is for reading only: half precision, and the adapter merged into the model. On an M4 it is 1.6 times as
+    fast, with the same number of errors on the test pages."""
     from .model import add_lora, best_adapter, load_base, load_processor, pick_device
     device = pick_device()
     rt = runtime(cfg, "line" if name == "base" else name)
     adapter = None if name == "base" else best_adapter(name)
+    if fast:
+        rt = {**rt, "dtype": "bfloat16"}
     model = load_base(cfg, rt, device)
     if adapter:
         model = add_lora(model, cfg, adapter, train=False)
+        if fast:
+            model = model.merge_and_unload()
     return model.eval(), load_processor(cfg), rt
 
 
