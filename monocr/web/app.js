@@ -287,7 +287,7 @@ async function setup(id, here) {
     p.choice = el("div", { class: "switch" }, el("button", { type: "button", disabled: locked, onclick: () => mode(false) }, w.all), el("button", { type: "button", disabled: locked, onclick: () => mode(true) }, w.some));
     p.input = el("input", { inputMode: "text", placeholder: "1-10, 15", disabled: locked, spellcheck: false, oninput: () => { f.custom = true; f.text = p.input.value; change(false); refresh(f); } });
     p.note = el("p", { class: "note bad" }, w.rangeBad(N(f.pages)));
-    p.range = el("div", { class: "range" }, el("label", { class: "field" }, el("span", {}, w.range), p.input), el("p", { class: "dim small" }, `${w.rangeHint}${lang === "my" ? "။" : "."} ${w.pick}`), p.note);
+    p.range = el("div", { class: "range" }, el("label", { class: "field" }, el("span", {}, w.range), p.input), el("p", { class: "dim small" }, `${w.rangeHint}${lang !== "en" ? "။" : "."} ${w.pick}`), p.note);
     p.grid = el("div", { class: "grid" }, Array.from({ length: f.pages }, (_, i) => tile(f, i + 1, new Set())));
     const several = doc.files.length > 1;
     const section = el("section", { class: "file" }, el("header", {}, el("h3", { title: f.name }, f.name), el("span", { class: "dim" }, w.pages(N(f.pages))), p.choice,
@@ -391,7 +391,7 @@ function progress() {
   const run = () => ask("/start", { doc: d.id }).then(refresh).catch(wrong);
   const stop = () => ask("/pause", { doc: d.id }).then(refresh).then(() => toast(w.pausing)).catch(wrong);
   if (d.state === "queued") {
-    const text = !mine ? w.waitingLine : e.phase === "loading" ? w.loading : `${w.readingLine(a, b)}${e.left ? (lang === "my" ? "၊ " : ", ") + w.left(duration(e.left)) : ""}`;
+    const text = !mine ? w.waitingLine : e.phase === "loading" ? w.loading : `${w.readingLine(a, b)}${e.left ? (lang !== "en" ? "၊ " : ", ") + w.left(duration(e.left)) : ""}`;
     bar.replaceChildren(el("span", {}, text), meter(mine), d.ready && d.ready < d.pages && e.phase === "reading" ? el("span", { class: "small" }, w.canStart) : "", button(w.pause, stop));
   } else {
     const text = d.state === "paused" ? w.pausedLine(a, b) : d.error === "memory" ? w.failedMemory : d.error === "model" ? w.failedModel : `${w.failedOther} ${d.error}`;

@@ -60,7 +60,7 @@ For good results, use one page per image, keep the text level, and leave a small
 
 ## Use it in the browser
 
-`./mon app` does the whole job in one window: add a PDF or pictures, choose the pages, read them, correct the text next to the original, and save it as Word, PDF, EPUB or plain text. It is made for people who do not use the command line. The screen is in Burmese and English.
+`./mon app` does the whole job in one window: add a PDF or pictures, choose the pages, read them, correct the text next to the original, and save it as Word, PDF, EPUB or plain text. It is made for people who do not use the command line. The screen is in Burmese, Mon and English.
 
 ```bash
 git clone https://github.com/NaiSaikChan/mon-ocr.git
