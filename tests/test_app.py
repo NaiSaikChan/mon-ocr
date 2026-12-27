@@ -134,6 +134,56 @@ class AppTest(unittest.TestCase):
         wide, high = self.engine.reader.seen[-1]
         self.assertGreater(wide, high)
 
+    def test_a_drawn_block_is_read_alone(self):
+        doc = self.document("a.png", "b.png", "c.png")
+        steps = lambda: [None for _ in iter(self.engine.step, False)]
+        asked = self.engine.ask_block(doc, "f1-0001", [100, 100, 700, 300])  # nothing was read before
+        steps()
+        self.assertEqual(self.engine.block_answer(asked), {"state": "read", "texts": TEXT.split("\n\n"), "bad": False})
+        (wide, high), = self.engine.reader.seen  # only this part of this page, as large as in a whole page
+        self.assertAlmostEqual(wide / high, 180 / 84, 1)
+        self.assertGreater(wide, 400)
+        self.assertEqual([p["status"] for p in self.library.view(doc)["list"]], ["drawn", "waiting", "waiting"])
+        self.library.save(doc, "f1-0001", [{"text": "က", "boxes": [[100, 100, 700, 300]]}], False)
+        self.read(doc)
+        self.assertEqual(self.library.page(doc, "f1-0001")["text"], "က")  # the others are read, this one stays
+        empty = self.engine.ask_block(doc, "f2-0001", [100, 600, 700, 900])
+        steps()
+        self.assertEqual(self.engine.block_answer(empty)["texts"], [])
+        with mock.patch.object(FakeReader, "batches", side_effect=ValueError("broken")):
+            asked = self.engine.ask_block(doc, "f2-0001", [100, 100, 700, 300])
+            steps()
+        self.assertEqual(self.engine.block_answer(asked), {"state": "failed", "error": "block"})
+        self.library.again(doc, "f1-0001", 0, True)
+        with self.assertRaises(Refused):
+            self.engine.ask_block(doc, "f1-0001", [100, 100, 700, 300])
+        steps()
+        self.assertEqual(self.library.page(doc, "f1-0001")["status"], "read")
+
+    def test_a_drawn_block_does_not_wait_for_the_book(self):
+        doc = self.document("a.png", "b.png", "c.png", "d.png", "e.png", "f.png")
+        real, asked, order = self.library.store, [], []
+        def store(d, k, *more):
+            real(d, k, *more)
+            order.append(k)
+            if k == "f1-0001":
+                asked.append(self.engine.ask_block(doc, "f6-0001", [100, 100, 700, 300]))
+        with mock.patch.object(self.library, "store", side_effect=store), \
+                mock.patch.object(self.engine, "read_blocks", side_effect=lambda f=self.engine.read_blocks: (order.append("blocks") if self.engine.drawn else None, f())):
+            self.read(doc)
+        self.assertEqual(order[:3], ["f1-0001", "f2-0001", "blocks"])
+        self.assertEqual(self.engine.block_answer(asked[0])["state"], "read")
+        self.assertEqual(self.library.page(doc, "f6-0001")["status"], "drawn")  # not replaced by the whole page
+
+    def test_removed_blocks_do_not_come_back(self):
+        doc = self.document("a.png")
+        self.read(doc)
+        self.library.save(doc, "f1-0001", [{"text": "", "boxes": []}], False, True)
+        page = self.library.page_view(doc, "f1-0001")
+        self.assertEqual((page["blocks"], page["free"], page["cleared"]), ([], [], True))
+        self.library.restore(doc, "f1-0001")
+        self.assertEqual(len(self.library.page_view(doc, "f1-0001")["blocks"]), 2)
+
     def test_a_deleted_document_does_not_come_back(self):
         doc = self.document("a.png")
         self.engine.start_reading(doc)

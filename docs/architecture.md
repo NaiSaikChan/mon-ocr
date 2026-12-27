@@ -160,9 +160,10 @@ flowchart LR
 3. Pages of a PDF go through the same steps as in `./mon pdf`: headers are cut off, and pages with a loop or an odd length are read again. Pictures and turned pages are read whole.
 4. If a group of pages fails, its pages are tried one by one, so a damaged page does not stop a book. Only a full memory stops the reading.
 5. When all text is ready, the model finds the boxes of the paragraphs. They are added to the screen without touching what was typed meanwhile.
-6. The text is kept as the user types it. The spelling rules were already applied when it was read.
-7. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work.
-8. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
+6. A block that the user draws goes before everything else: only that part of the page is cut out and read, between two groups of pages if a book is being read. On a page without text, this replaces the reading of the whole page.
+7. The text is kept as the user types it. The spelling rules were already applied when it was read.
+8. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work.
+9. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
 
 `library/` is separate from `output/` and `input/feedback/` on purpose: documents of users are never training material.
 

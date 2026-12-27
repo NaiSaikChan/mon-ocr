@@ -1,24 +1,28 @@
 """Reads the documents of `./mon app` in the background, one after another, with the code of `./mon pdf`.
 
 What to do next is always decided from the state of the library, so pausing, reading a page again or choosing more
-pages needs no queue. When nothing is left to read, the model finds the place of each paragraph in the pictures.
+pages needs no queue. Only a block that the user draws is asked for directly, and goes before everything else. When nothing is left to read, the model finds the place of each paragraph in the pictures.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from collections import deque
 
+import numpy as np
 from PIL import Image
 
 from . import blocks as layout
 from . import read_pdf
 from .config import rel, write_json
+from .feedback import paragraphs
 from .library import Library, photo, turned
 from .render_page import PAGE_PX
 
@@ -46,6 +50,7 @@ class Job(read_pdf.Job):
         self.engine.stored.add(self.keys[page])
 
     def progress(self, pages):
+        self.engine.read_blocks()
         self.engine.check(self.doc)
 
     def keep_first(self, page):
@@ -60,6 +65,8 @@ class Engine(threading.Thread):
         self.changed = threading.Event()
         self.phase, self.doc_id, self.watched = "", "", ""
         self.begin, self.stored, self.no_blocks = 0.0, set(), set()
+        self.drawn: deque[dict] = deque()  # blocks to read
+        self.answers: dict[str, dict] = {}  # what became of them, until the browser asks
         self.speed_file = library.folder / "speed.json"
         self.seconds = json.loads(self.speed_file.read_text())["seconds"] if self.speed_file.exists() else SECONDS
 
@@ -81,6 +88,23 @@ class Engine(threading.Thread):
                 self.library.not_again(doc)
                 self.library.write(doc)
 
+    def ask_block(self, doc: dict, k: str, box: list[int]) -> str:
+        """Read this part of a page as soon as possible. Returns a name to ask for the answer with."""
+        self.library.draw(doc, k)
+        name = secrets.token_hex(6)
+        self.answers[name] = {"state": "waiting"}
+        self.drawn.append({"name": name, "doc": doc, "key": k, "box": box})
+        self.changed.set()
+        return name
+
+    def block_answer(self, name: str) -> dict:
+        a = self.answers.get(name, {"state": "failed", "error": "block"})
+        if a["state"] in ("read", "failed"):
+            self.answers.pop(name, None)
+        elif self.phase == "loading":
+            return {"state": "loading"}
+        return a
+
     def status(self) -> dict:
         doc = self.library.docs.get(self.doc_id)
         busy = self.phase in ("loading", "reading") and doc is not None
@@ -101,6 +125,19 @@ class Engine(threading.Thread):
 
     def step(self) -> bool:
         """Do the next piece of work. False when there is none."""
+        if self.drawn:
+            self.doc_id = self.drawn[0]["doc"]["id"]
+            try:
+                self.load()
+                self.phase = "drawn"
+                self.read_blocks()
+            except (Exception, SystemExit) as e:
+                print(f"❌ The model could not be opened: {e!r}", file=sys.stderr, flush=True)
+                while self.drawn:
+                    self.answers[self.drawn.popleft()["name"]] = {"state": "failed", "error": "model"}
+            finally:
+                self.phase = self.doc_id = ""
+            return True
         with self.library.lock:
             queued = [d for d in self.library.docs.values() if d["state"] == "queued"]
             doc = min(queued, key=lambda d: d["updated"], default=None)
@@ -116,17 +153,38 @@ class Engine(threading.Thread):
         if self.library.docs.get(doc["id"]) is not doc or doc["state"] != "queued":
             raise Paused
 
+    def load(self):
+        if self.reader is None:
+            self.phase = "loading"
+            from .evaluate import newest_stage
+            stage = newest_stage()
+            self.name = stage if stage in ("page", "final") else "published"
+            self.reader = self.make_reader(self.cfg, self.name)
+
+    def read_blocks(self):
+        """The blocks that the user drew. Also called between two groups of pages, so that nobody waits for a whole book."""
+        while self.drawn:
+            b = self.drawn.popleft()
+            self.answers[b["name"]] = {"state": "reading"}
+            try:
+                im, text = self.library.block_image(b["doc"], b["key"], b["box"]), ""
+                if np.ptp(np.percentile(np.asarray(im.convert("L")), (0.1, 99.9))) > 40:  # else it is empty paper
+                    a = self.reader.read([im])[0]
+                    if a["bad"]:  # as for whole pages: mostly bad paper
+                        a = self.reader.read([read_pdf.without_show_through(im)])[0]
+                    text = a["text"]
+                self.answers[b["name"]] = {"state": "read", "texts": paragraphs(text), "bad": bool(text and a["bad"])}
+            except (Exception, SystemExit) as e:
+                from .model import is_oom
+                print(f"⚠️  {b['doc']['title']}, a block of {b['key']}: {e!r}", file=sys.stderr, flush=True)
+                self.answers[b["name"]] = {"state": "failed", "error": "memory" if is_oom(e) else "block"}
+
     def read(self, doc: dict):
         self.doc_id, awake = doc["id"], None
         if shutil.which("caffeinate"):  # keep the Mac awake
             awake = subprocess.Popen(["caffeinate", "-ims"])
         try:
-            if self.reader is None:
-                self.phase = "loading"
-                from .evaluate import newest_stage
-                stage = newest_stage()
-                self.name = stage if stage in ("page", "final") else "published"
-                self.reader = self.make_reader(self.cfg, self.name)
+            self.load()
             self.phase, self.begin, self.stored = "reading", time.time(), set()
             while todo := self.library.todo(doc):  # a page can be asked for again meanwhile
                 self.pages(doc, todo)
@@ -190,6 +248,7 @@ class Engine(threading.Thread):
     def careful(self, doc: dict, pages: list, keys: dict, work):
         """When a group of pages fails, find the page that is the reason and go on with the others."""
         from .model import is_oom
+        self.read_blocks()
         self.check(doc)
         try:
             work(pages)

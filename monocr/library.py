@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import secrets
 import shutil
@@ -28,6 +29,7 @@ from . import blocks as layout
 from . import read_pdf
 from .config import ROOT, write_json
 from .feedback import paragraphs, place, with_boxes, without_text
+from .render_page import MAX_UP, PAGE_PX
 
 FOLDER = ROOT / "library"
 TURNS = (0, 90, 180, 270)
@@ -198,6 +200,8 @@ class Library:
             if self.docs.get(doc["id"]) is not doc:
                 return  # deleted meanwhile
             old = self.pages[doc["id"]].get(k, {})
+            if old.get("status") == "drawn" and not old.get("again"):
+                return  # the user began to draw blocks on it meanwhile
             sha = old.get("sha256", "")
             if im is not None:
                 im.save(self.picture(doc, k), quality=90)
@@ -219,14 +223,31 @@ class Library:
                                             "read": "", "text": "", "places": None, "done": False}
             self.write_page(doc, k)
 
-    def save(self, doc: dict, k: str, blocks: list[dict], done: bool):
-        """The user's text. It is kept as typed: the spelling rules were applied when the page was read."""
+    def draw(self, doc: dict, k: str):
+        """The user draws a block on this page. A page without text is from now on read by its drawn blocks only."""
+        with self.lock:
+            if k not in self.keys(doc):
+                raise Refused("no-page")
+            page = self.pages[doc["id"]].get(k)
+            if page and page.get("again"):
+                raise Refused("reading")
+            if page and page["status"] in ("read", "drawn"):
+                return
+            file_id, number = k.split("-")
+            turn = self.file(doc, file_id)["turns"].get(str(int(number)), 0)
+            kept = page or {"sha256": "", "read": "", "text": "", "places": None, "done": False}
+            self.pages[doc["id"]][k] = {**kept, "status": "drawn", "bad": "", "record": {"status": "drawn", "turn": turn}}
+            self.write_page(doc, k)
+
+    def save(self, doc: dict, k: str, blocks: list[dict], done: bool, cleared: bool = False):
+        """The user's text. It is kept as typed: the spelling rules were applied when the page was read.
+        `cleared`: the user removed all blocks, so those that the model finds are not offered any more."""
         with self.lock:
             page = self.page(doc, k)
             if page.get("again"):
                 raise Refused("reading")
             parts = [(t, place(b)) for b in blocks for t in paragraphs(unicodedata.normalize("NFC", str(b["text"])))]
-            page |= {"text": "\n\n".join(t for t, _ in parts), "places": [p for _, p in parts], "done": done}
+            page |= {"text": "\n\n".join(t for t, _ in parts), "places": [p for _, p in parts], "done": done, "cleared": cleared}
             self.write_page(doc, k)
             doc["updated"] = now()
 
@@ -253,7 +274,7 @@ class Library:
         """Back to what was read."""
         with self.lock:
             page = self.page(doc, k)
-            page |= {"text": page["read"], "places": None, "done": False}
+            page |= {"text": page["read"], "places": None, "done": False, "cleared": False}
             self.write_page(doc, k)
 
     # ---------------------------------------------------------------- find and replace
@@ -329,22 +350,42 @@ class Library:
                     "picture": self.picture(doc, k).exists(),
                     "turn": self.file(doc, k.split("-")[0])["turns"].get(str(int(k.split("-")[1])), 0),
                     "edited": page["text"] != page["read"], "searched": layout.known(page["sha256"]) is not None,
-                    "free": without_text(page, [b for p in found for b in p["boxes"]]) if page["status"] == "read" else []}
+                    "cleared": bool(page.get("cleared")),
+                    "free": without_text(page, [b for p in found for b in p["boxes"]])
+                            if page["status"] == "read" and not page.get("cleared") else []}
+
+    def page_image(self, doc: dict, k: str) -> tuple[Image.Image, int]:
+        """The page as it is shown, drawn from the original file, and how many pixels the page has with header and footer.
+        Larger than what the model reads, but the same part of the page, so that the boxes fit."""
+        file_id, number = k.split("-")
+        file = self.file(doc, file_id)
+        turn, (top, bottom) = self.shown(doc, k)
+        source = self.path(doc) / file["path"]
+        im = small_picture(source, int(number), SHARP, "-scale-to-x") if file["kind"] == "pdf" else photo(source)
+        whole = im.width * im.height
+        return turned(im.crop((0, round(top * im.height), im.width, round(bottom * im.height))), turn), whole
+
+    def shown(self, doc: dict, k: str) -> tuple[int, tuple[float, float]]:
+        """How the page is turned, and its part between header and footer."""
+        file_id, number = k.split("-")
+        record = self.pages[doc["id"]].get(k, {}).get("record", {})
+        turn = record.get("turn", self.file(doc, file_id)["turns"].get(str(int(number)), 0))
+        return turn, tuple(record.get("body", (0, 1)))
+
+    def block_image(self, doc: dict, k: str, box: list[int]) -> Image.Image:
+        """One block (in thousandths of the page), at the size at which whole pages are read."""
+        im, whole = self.page_image(doc, k)
+        im = im.crop([round(v * side / 1000) for v, side in zip(box, im.size * 2)])
+        scale = min(MAX_UP, math.sqrt(PAGE_PX / whole))
+        return im.resize((max(28, round(im.width * scale)), max(28, round(im.height * scale))), Image.Resampling.LANCZOS)
 
     def view_picture(self, doc: dict, k: str) -> bytes:
-        """The page for the screen, drawn from the original file. Larger than what the model reads, but the same part of
-        the page, so that the boxes fit."""
+        """The page for the screen."""
         if k not in self.keys(doc):
             raise Refused("no-page")
-        file_id, number = k.split("-")
-        file, record = self.file(doc, file_id), self.pages[doc["id"]].get(k, {}).get("record", {})
-        turn = record.get("turn", file["turns"].get(str(int(number)), 0))
-        top, bottom = record.get("body", (0, 1))
-        what = (doc["id"], k, turn, top, bottom)
+        what = (doc["id"], k, *self.shown(doc, k))
         if what not in self.sharp:
-            source = self.path(doc) / file["path"]
-            im = small_picture(source, int(number), SHARP, "-scale-to-x") if file["kind"] == "pdf" else photo(source)
-            im = turned(im.crop((0, round(top * im.height), im.width, round(bottom * im.height))), turn)
+            im, _ = self.page_image(doc, k)
             im.thumbnail((SHARP, SHARP * 3))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=90)

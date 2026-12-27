@@ -72,6 +72,7 @@ bash setup.sh      # once, on a Mac with Apple Silicon
 1. **Add files.** Choose or drop PDF, PNG and JPEG files. Several files become one document.
 2. **Choose pages.** All pages of a PDF, or some of them: click the small pictures or write `1-10, 15`. Turn pages that lie sideways. You can add more pages later without losing the ones that are done.
 3. **Check and correct.** The first pages are ready while the rest is still being read. A paragraph and its place in the picture are marked in the same color. Everything is saved while you type, and can be undone. *Find and replace* corrects a mistake on all pages at once. Pages where text may be missing or repeated are marked.
+   If the blocks in the picture are wrong, use *Draw block*: the part you drag around is read at once, and only that part. It replaces older blocks under it. *Clear all blocks* empties one page, and *Show blocks* hides or shows the frames.
 4. **Export.** Choose the file type, the name and the pages. Word, PDF and EPUB files contain the font Pyidaungsu, so they look right on computers without a Mon font. Text can be searched in and copied from the PDF.
 
 - **Expect 15 to 35 seconds a page** on an M4. You can pause, close the browser, or stop the program: it continues where it was.

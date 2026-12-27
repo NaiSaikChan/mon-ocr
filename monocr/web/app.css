@@ -157,6 +157,15 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .box.on { border: 2.5px solid var(--gold); background: #f2b63240; }
 .box.free { border: 2px dashed var(--warn); background: #f2b6321f; }
 .box.free span { position: absolute; left: 0; top: 0; padding: 0 7px; background: var(--warn); color: #fff; font-size: 14px; line-height: 20px; }
+.tools2 { flex-wrap: wrap; gap: var(--s1) var(--s2); min-height: 48px; background: #fbfbfc; }
+.tools2 .check { margin-right: auto; font-size: 15px; white-space: nowrap; }
+.tools2 .btn { min-height: 36px; padding: 2px 12px; font-size: 15px; }
+.tools2 .btn[aria-pressed=true] { background: var(--lacquer); border-color: var(--lacquer); color: #fff; font-weight: 700; }
+.plain .box { display: none; }
+.drawing #sheet { cursor: crosshair; touch-action: none; }
+.drawing .box { pointer-events: none; }
+#draft { position: absolute; border: 2.5px solid var(--lacquer); background: #8a15381f; pointer-events: none; }
+#drawhint { padding: 4px var(--s3); font-size: 14px; background: var(--gold-soft); color: var(--ink); }
 .placing { position: sticky; left: 0; bottom: 0; padding: 4px var(--s3); background: #fffffff0; color: var(--dim); font-size: 14px; }
 #text { flex: 1; overflow: auto; padding: var(--s3) var(--s3) 30vh; }
 #text > .note { margin-bottom: var(--s3); }
@@ -166,6 +175,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .block textarea { display: block; width: 100%; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: var(--text)/1.95 MonText, Pyidaungsu, "Myanmar MN", sans-serif; resize: none; overflow: hidden; }
 .block textarea:hover { border-color: var(--line); }
 .block textarea:focus { outline: none; background: #fff; border-color: var(--gold); }
+.block.wait textarea { min-height: 42px; border: 1px dashed var(--gold); animation: wait 1.4s infinite alternate; }
+@keyframes wait { to { background: var(--gold-soft); } }
 .block.head textarea { font-size: calc(var(--text) * 1.35); line-height: 1.75; }
 .tools { display: none; flex-wrap: wrap; gap: 0 2px; padding: 0 4px 4px; }
 .block.on .tools { display: flex; }

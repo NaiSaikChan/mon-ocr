@@ -23,7 +23,7 @@ function el(tag, props = {}, ...children) {
 
 const ICONS = {
   turn: "M20 11a8 8 0 1 0-2.3 6M20 5v6h-6", left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", x: "M6 6l12 12M18 6L6 18", check: "M5 13l4.5 4.5L19 7",
-  plus: "M12 5v14M5 12h14", minus: "M5 12h14", fit: "M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4", undo: "M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3", redo: "M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3",
+  draw: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 9v6M9 12h6", plus: "M12 5v14M5 12h14", minus: "M5 12h14", fit: "M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4", undo: "M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3", redo: "M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5", save: "M12 4v11M7 11l5 5 5-5M5 20h14", more: "M5 12h.01M12 12h.01M19 12h.01", list: "M4 6h16M4 12h16M4 18h16", help: "M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 2.2M12 17.5v.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 };
 function icon(name) {
@@ -315,7 +315,7 @@ async function setup(id, here) {
 
 // ---------------------------------------------------------------- checking and correcting
 
-const blank = () => ({ doc: null, key: "", page: null, blocks: [], free: [], on: -1, dirty: false, past: [], future: [], stamp: 0, zoom: 100, queue: Promise.resolve(), saver: 0 });
+const blank = () => ({ doc: null, key: "", page: null, blocks: [], free: [], cleared: false, visit: 0, on: -1, dirty: false, past: [], future: [], stamp: 0, zoom: 100, queue: Promise.resolve(), saver: 0 });
 let E = blank();
 const HEAD = /^(Section-Header|Title)$/;
 const entry = k => E.doc.list.find(p => p.key === k), place = k => E.doc.list.findIndex(p => p.key === k);
@@ -329,14 +329,17 @@ async function edit(id, here) {
   header(2, doc, [button(label("search", w.findButton), findBox, "plain", { title: w.findButton }), button(label("save", w.exportButton), () => exportBox(), "main", { id: "export" })]);
   view.replaceChildren(el("div", { class: "edit" + (memory.get("rail") === "0" ? " wide" : "") }, el("div", { id: "progress", hidden: true }), el("nav", { id: "rail", "aria-label": w.list }),
     el("section", { class: "panel", "aria-label": w.image }, el("div", { class: "bar" }, iconButton("list", w.list, () => { const wide = view.firstChild.classList.toggle("wide"); memory.set("rail", wide ? "0" : "1"); fitAll(); }), el("h2", { id: "where" }),
-      iconButton("minus", w.zoomOut, () => zoom(E.zoom / 1.25)), iconButton("fit", w.fit, () => zoom(100)), iconButton("plus", w.zoomIn, () => zoom(E.zoom * 1.25))), el("div", { id: "paper" })),
+      iconButton("minus", w.zoomOut, () => zoom(E.zoom / 1.25)), iconButton("fit", w.fit, () => zoom(100)), iconButton("plus", w.zoomIn, () => zoom(E.zoom * 1.25))),
+      el("div", { class: "bar tools2", id: "blocks" }, el("label", { class: "check" }, el("input", { type: "checkbox", id: "show", checked: memory.get("boxes") !== "0", onchange: e => showBlocks(e.target.checked) }), el("span", {}, w.showBlocks)),
+        button([icon("draw"), w.drawBlock], () => setDrawing(!drawing()), "", { id: "draw", title: w.drawHint, "aria-pressed": "false" }), button([icon("trash"), w.clearBlocks], clearBlocks, "", { id: "clear" })),
+      el("div", { id: "paper" }), el("p", { id: "drawhint", class: "hint", hidden: true }, w.drawHint)),
     el("section", { class: "panel", "aria-label": w.text }, el("div", { class: "bar" }, el("h2", {}, w.text), el("span", { id: "state", role: "status" }),
       iconButton("undo", w.undo, () => undo(E.past, E.future), { id: "undo" }), iconButton("redo", w.redo, () => undo(E.future, E.past), { id: "redo" }),
       button("A−", () => textSize(-1), "icon plain", { title: w.smaller, "aria-label": w.smaller }), button("A+", () => textSize(1), "icon plain", { title: w.bigger, "aria-label": w.bigger }), iconButton("more", w.more, pageMenu)),
       el("div", { id: "text" }), el("div", { class: "bar foot" }, iconButton("left", w.prev, () => step(-1), { id: "before" }), el("span", { id: "count", class: "dim small" }), iconButton("right", w.nextPage, () => step(1), { id: "after" }),
         el("span", { style: { flex: 1 } }), el("button", { type: "button", id: "done", onclick: mark })))));
   $("paper").addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); zoom(E.zoom * Math.exp(-e.deltaY / 200)); } }, { passive: false });
-  textSize(0); rail(); progress(); buttons();
+  showBlocks($("show").checked); textSize(0); rail(); progress(); buttons();
   const start = doc.list.find(p => p.key === memory.get("at-" + id)) || doc.list.find(p => p.status !== "waiting" && !p.done) || doc.list[0];
   await open(start.key);
   poll();
@@ -415,22 +418,22 @@ function rail() {
 async function open(key, same = false) {
   const p = entry(key), id = E.doc.id;
   if (!same) { E.past = []; E.future = []; }
-  E.key = key; E.on = -1; E.dirty = false; E.page = null; E.blocks = []; E.free = [];
+  E.key = key; E.on = -1; E.dirty = false; E.page = null; E.blocks = []; E.free = []; E.cleared = false; E.visit = ++visits;
   memory.set("at-" + id, key);
   rail(); foot();
   document.querySelector("#rail [aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   say("");
   $("where").textContent = pageName(p) + (E.doc.files.length > 1 && pageName(p) !== p.file ? ` (${p.file})` : "");
   const sharp = v => "/view" + query({ doc: id, key, v });   // drawn from the original file, not from the small picture
-  const sheet = src => $("paper").replaceChildren(el("div", { id: "sheet", style: { width: E.zoom + "%" } }, el("img", { id: "image", src, alt: w.image, draggable: false })));
+  const sheet = src => { $("paper").replaceChildren(el("div", { id: "sheet", style: { width: E.zoom + "%" } }, el("img", { id: "image", src, alt: w.image, draggable: false }))); drawable($("sheet")); };
   if (p.status === "waiting" && !p.again) {
     sheet(sharp(""));
-    $("text").replaceChildren(el("div", { class: "empty" }, el("p", {}, w.waitingPage)));
+    $("text").replaceChildren(el("div", { class: "empty" }, el("p", {}, w.waitingPage), el("p", { class: "small" }, w.waitingDraw)));
     return buttons();
   }
   const got = await ask("/page" + query({ doc: id, key }));
   if (key !== E.key) return;
-  E.page = got; E.blocks = got.blocks; E.free = got.free;
+  E.page = got; E.blocks = got.blocks; E.free = got.free; E.cleared = got.cleared;
   sheet(got.picture ? "/image" + query({ doc: id, key, v: got.version }) : sharp(got.version));
   if (got.picture) {   // the picture that was read is there at once; the sharper one follows
     const better = new Image(), shown = $("image");
@@ -439,7 +442,7 @@ async function open(key, same = false) {
   }
   $("paper").scrollTop = $("text").scrollTop = 0;
   if (got.again) { $("text").replaceChildren(el("div", { class: "empty" }, el("p", {}, w.waitingAgain))); return buttons(); }
-  if (!E.blocks.length) E.blocks = [{ text: "", label: "Text", boxes: [] }];
+  if (!E.blocks.length) E.blocks = [empty()];
   render(); placingLine();
   if (!memory.get("toured-edit") && !document.querySelector("dialog, #coach")) tour(true);
 }
@@ -453,19 +456,24 @@ function foot() {
   $("done").className = "btn " + (done ? "good" : "main"); $("done").textContent = done ? w.isDone : w.markDone; $("done").title = done ? w.unmark : w.markHint;
   $("done").disabled = !p || p.status === "waiting";
 }
-function buttons() { $("undo").disabled = !E.past.length; $("redo").disabled = !E.future.length; }
+function buttons() {
+  const p = entry(E.key), can = p && !p.again && (E.page ? !E.page.again : p.status === "waiting");
+  $("draw").disabled = !can; if (!can) setDrawing(false);
+  $("clear").disabled = !E.page || E.page.again || !E.blocks.some(b => b.text || b.boxes.length) && !E.free.length;
+  $("undo").disabled = !E.past.length; $("redo").disabled = !E.future.length;
+}
 
 function render() {
   const p = E.page, top = $("text").scrollTop;
   const note = { repeats: w.badRepeats, "too long": w.badLong, missing: w.badMissing }[p.bad];
   $("text").replaceChildren(...[p.status === "blank" && el("p", { class: "note" }, w.blank), p.status === "failed" && el("p", { class: "note bad" }, w.failedPage), note && !p.done && el("p", { class: "note" }, note)].filter(Boolean),
     ...E.blocks.map((b, i) => {
-      const area = el("textarea", { value: b.text, spellcheck: false, rows: 1, lang: "mnw", "aria-label": w.block(N(i + 1)), placeholder: w.typeHere });
+      const area = el("textarea", { value: b.text, spellcheck: false, rows: 1, lang: "mnw", "aria-label": w.block(N(i + 1)), placeholder: b.wait ? w.blockStates[jobs.get(b.wait)?.state] || "" : w.typeHere, readOnly: !!b.wait });
       const tool = (label, f, more = {}) => el("button", { type: "button", onclick: f, ...more }, label);
-      const row = el("div", { class: "block" + (HEAD.test(b.label) ? " head" : "") }, area, el("div", { class: "tools" },
+      const row = el("div", { class: "block" + (HEAD.test(b.label) ? " head" : "") + (b.wait ? " wait" : "") }, area, el("div", { class: "tools" },
         tool(w.heading, () => change(() => { b.label = HEAD.test(b.label) ? "Text" : "Section-Header"; }), { "aria-pressed": HEAD.test(b.label) }),
         tool(w.join, () => join(i), { disabled: !i }), tool(w.up, () => move(i, -1), { disabled: !i }), tool(w.down, () => move(i, 1), { disabled: i === E.blocks.length - 1 }),
-        tool(w.drop1, () => { change(() => { E.blocks.splice(i, 1); if (!E.blocks.length) E.blocks.push({ text: "", label: "Text", boxes: [] }); E.on = -1; }); toast(w.removed, w.undoIt, () => undo(E.past, E.future)); })));
+        tool(w.drop1, () => { change(() => { E.blocks.splice(i, 1); if (!E.blocks.length) E.blocks.push(empty()); E.on = -1; }); toast(w.removed, w.undoIt, () => undo(E.past, E.future)); })));
       area.onfocus = () => select(i, "box");
       area.oninput = () => { if (Date.now() - E.stamp > 1200 || E.typed !== i) remember(); E.stamp = Date.now(); E.typed = i; b.text = area.value; fit(area); touched(); };
       area.onkeydown = e => typing(e, area, i);
@@ -491,7 +499,7 @@ function boxes() {
     $("sheet").append(e); return e;
   };
   for (const { q, of } of seen.values()) add(q, "", w.block(N(of[0] + 1)), () => select(of.includes(E.on) ? of[(of.indexOf(E.on) + 1) % of.length] : of[0], "row")).dataset.of = of.join();
-  for (const f of E.free) add(f.box, " free", w.freeHint, () => insert(f)).append(el("span", {}, "+"));
+  for (const f of E.free) add(f.box, " free", w.freeHint, () => readBlock(f.box, f.label)).append(el("span", {}, "+"));
   marks();
 }
 function marks() {
@@ -509,14 +517,14 @@ function focus(i, at) { select(i, "text"); rows()[i].querySelector("textarea").s
 
 // ---- changes, undo and saving
 
-const snapshot = () => JSON.stringify({ blocks: E.blocks, free: E.free, on: E.on });
+const snapshot = () => JSON.stringify({ blocks: E.blocks, free: E.free, cleared: E.cleared, on: E.on });
 function remember() { E.past.push(snapshot()); if (E.past.length > 200) E.past.shift(); E.future = []; buttons(); }
 function change(f) { remember(); E.stamp = 0; f(); render(); touched(); }
 function undo(from, to) {
   if (!from.length) return;
   to.push(snapshot());
   const s = JSON.parse(from.pop());
-  E.blocks = s.blocks; E.free = s.free; E.on = Math.min(s.on, s.blocks.length - 1); E.stamp = 0;
+  E.blocks = s.blocks; E.free = s.free; E.cleared = s.cleared; E.on = Math.min(s.on, s.blocks.length - 1); E.stamp = 0;
   render(); if (E.on >= 0) select(E.on, "row"); touched();
 }
 function touched() { E.dirty = true; say(w.unsaved); clearTimeout(E.saver); E.saver = setTimeout(() => save(), 900); }
@@ -526,11 +534,11 @@ function save(done = entry(E.key)?.done ?? false) {
   const mine = E, key = E.key;
   clearTimeout(E.saver);
   if (!E.page) return Promise.resolve(true);
-  const sent = JSON.stringify(E.blocks);
+  const sent = JSON.stringify(E.blocks), cleared = E.cleared;
   E.dirty = false; say(w.saving);
   return E.queue = E.queue.then(async () => {
     try {
-      const p = await ask("/save", { doc: mine.doc.id, key, blocks: JSON.parse(sent), done });
+      const p = await ask("/save", { doc: mine.doc.id, key, blocks: JSON.parse(sent), done, cleared });
       if (mine !== E) return true;
       const e = entry(key); if (e) e.done = p.done;
       if (key === E.key && !E.dirty) { E.page = { ...E.page, done: p.done, edited: p.edited }; say(w.saved); }
@@ -554,7 +562,7 @@ async function mark() {
 function step(by) { const p = E.doc.list[place(E.key) + by]; if (p) leave(() => open(p.key).catch(wrong)); }
 
 function join(i) {
-  if (!i) return;
+  if (!i || E.blocks[i].wait || E.blocks[i - 1].wait) return;
   const a = E.blocks[i - 1], b = E.blocks[i], at = a.text.length + 1;
   change(() => { E.blocks.splice(i - 1, 2, { ...a, text: `${a.text} ${b.text}`, boxes: [...a.boxes, ...b.boxes.filter(q => !a.boxes.some(p => p.join() === q.join()))] }); E.on = i - 1; });
   focus(i - 1, at);
@@ -566,16 +574,120 @@ function split(i, at) {
   focus(i + 1, 0);
 }
 function move(i, by) { if (E.blocks[i + by]) { change(() => { E.blocks.splice(i + by, 0, ...E.blocks.splice(i, 1)); E.on = i + by; }); rows()[i + by].scrollIntoView({ block: "nearest" }); } }
-function insert(f) {
-  // After the last paragraph that starts above it in the same column.
-  const near = b => b.boxes.some(q => q[1] <= f.box[1] && Math.min(q[2], f.box[2]) > Math.max(q[0], f.box[0]));
-  const i = E.blocks.findLastIndex(near) + 1;
-  remember(); E.free = E.free.filter(x => x !== f);
-  E.blocks.splice(i, 0, { text: "", label: f.label, boxes: [f.box] }); E.on = i;   // saved when something is typed
-  render(); focus(i, 0);
+// ---- drawing blocks: each one is read as soon as it is drawn
+
+const jobs = new Map();   // blocks that are being read: name -> { doc, key, box, label, visit, version, state }
+let visits = 0;
+const empty = () => ({ text: "", label: "Text", boxes: [] });
+const drawing = () => !!$("paper")?.classList.contains("drawing");
+function setDrawing(yes) {
+  $("paper").classList.toggle("drawing", yes); $("draw").setAttribute("aria-pressed", yes); $("drawhint").hidden = !yes;
+  if (yes && !$("show").checked) showBlocks(true);
+  if (!yes) $("draft")?.remove();
+}
+function showBlocks(yes) { $("show").checked = yes; $("paper").classList.toggle("plain", !yes); memory.set("boxes", yes ? "1" : "0"); if (!yes) setDrawing(false); }
+
+function drawable(sheet) {
+  let from = null;
+  const point = e => { const r = sheet.getBoundingClientRect(), lim = v => Math.round(Math.min(1000, Math.max(0, v * 1000))); return [lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height)]; };
+  const box = e => { const p = point(e); return [Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.max(from[0], p[0]), Math.max(from[1], p[1])]; };
+  sheet.onpointerdown = e => {
+    if (!drawing() || e.button || !$("image").naturalWidth) return;
+    e.preventDefault(); from = point(e); sheet.setPointerCapture(e.pointerId); $("draft")?.remove(); sheet.append(el("div", { id: "draft" }));
+  };
+  sheet.onpointermove = e => {
+    if (!from || !$("draft")) return;
+    const q = box(e);
+    Object.assign($("draft").style, { left: q[0] / 10 + "%", top: q[1] / 10 + "%", width: (q[2] - q[0]) / 10 + "%", height: (q[3] - q[1]) / 10 + "%" });
+  };
+  sheet.onpointerup = e => {
+    if (!from) return;
+    const q = box(e), ok = $("draft"); from = null; $("draft")?.remove();
+    if (ok && q[2] - q[0] > 8 && q[3] - q[1] > 5) readBlock(q);
+  };
+  sheet.onpointercancel = () => { from = null; $("draft")?.remove(); };
+}
+
+// After the last block that starts above it in the same column, or that is in a column further left.
+function position(blocks, box) {
+  return blocks.findLastIndex(b => b.boxes.some(q => q[2] <= box[0] + 10 || q[1] <= box[1] && Math.min(q[2], box[2]) > Math.max(q[0], box[0]))) + 1;
+}
+const covered = (q, box) => Math.max(0, Math.min(q[2], box[2]) - Math.max(q[0], box[0])) * Math.max(0, Math.min(q[3], box[3]) - Math.max(q[1], box[1])) >= 0.7 * (q[2] - q[0]) * (q[3] - q[1]);
+// The text of a block takes the place of the older blocks that it was drawn over.
+const under = (b, box) => !b.wait && b.boxes.length > 0 && b.boxes.every(q => covered(q, box));
+
+async function readBlock(box, label = "Text") {
+  const doc = E.doc.id, key = E.key, mine = E;
+  try {
+    if (E.dirty && !await save()) return;
+    const { name } = await ask("/read_block", { doc, key, box });
+    const job = { doc, key, box, label, visit: 0, version: "", state: "waiting" };
+    jobs.set(name, job);
+    follow(name, job);
+    if (mine !== E || key !== E.key) return;
+    if (!E.page || E.page.status !== "read") { await refresh(); if (mine !== E || key !== E.key) return; if (E.page?.status !== "drawn") await open(key, true); }   // from now on a page of drawn blocks
+    if (mine !== E || key !== E.key || !E.page || !jobs.has(name)) return;
+    job.visit = E.visit; job.version = E.page.version;
+    remember();
+    E.blocks = E.blocks.filter(b => b.text || b.boxes.length || b.wait); E.free = E.free.filter(f => !covered(f.box, box));
+    const i = position(E.blocks, box);
+    E.blocks.splice(i, 0, { text: "", label, boxes: [box], wait: name });
+    render(); select(i, "row");
+  } catch (e) { wrong(e); }
+}
+
+async function follow(name, job) {
+  let a = null;
+  while (!a) {
+    await new Promise(done => setTimeout(done, 700));
+    try {
+      const now = await ask("/block" + query({ name }));
+      if (["read", "failed"].includes(now.state)) a = now;
+      else if (job.state !== now.state) { job.state = now.state; const i = E.blocks.findIndex(b => b.wait === name), t = rows()[i]?.querySelector("textarea"); if (i >= 0 && t) t.placeholder = w.blockStates[job.state]; }
+    } catch (e) { if (e.message !== "offline") a = { state: "failed", error: "block" }; }
+  }
+  jobs.delete(name);
+  await deliver(name, job, a).catch(wrong);
+}
+
+async function deliver(name, job, a) {
+  const texts = a.texts || [], found = texts.length > 0, plain = ({ wait, ...b }) => b;
+  const fill = blocks => blocks.flatMap(b => b.wait !== name ? [b] : found ? texts.map(text => ({ ...plain(b), text })) : [plain(b)]);
+  if (!found) toast(a.state === "failed" ? explain(new Error(a.error)) : w.blockEmpty);
+  const here = E.doc?.id === job.doc && E.key === job.key && E.page && !E.page.again;
+  if (here && E.visit === job.visit) {
+    const there = E.blocks.some(b => b.wait === name), now = E.on >= 0 ? E.blocks[E.on] : null, cursor = document.activeElement?.tagName === "TEXTAREA" && now && !now.wait ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    for (const list of [E.past, E.future]) list.forEach((s, i) => { if (s.includes(name)) { const old = JSON.parse(s); old.blocks = fill(old.blocks); list[i] = JSON.stringify(old); } });
+    if (!there) return;   // removed meanwhile
+    const old = found ? E.blocks.filter(b => under(b, job.box)) : [];
+    if (old.length) { const s = JSON.parse(snapshot()); s.blocks = s.blocks.filter(b => b.wait !== name); s.on = -1; E.past.push(JSON.stringify(s)); E.future = []; }
+    const first = E.blocks.findIndex(b => b.wait === name), chosen = E.on === first;
+    E.blocks = fill(E.blocks.filter(b => !old.includes(b)));
+    E.on = chosen ? E.blocks.findIndex(b => b.boxes[0]?.join() === job.box.join()) : E.blocks.indexOf(now);
+    E.stamp = 0; render();
+    if (cursor && E.on >= 0) { focus(E.on, 0); rows()[E.on].querySelector("textarea").setSelectionRange(...cursor); }
+    if (found) touched();
+    if (old.length) toast(w.blockReplaced(N(old.length)), w.undoIt, () => undo(E.past, E.future));
+    else if (found && a.bad) toast(w.blockBad);
+    return;
+  }
+  if (!found) return;
+  const fresh = texts.map(text => ({ text, label: job.label, boxes: [job.box] }));
+  const add = blocks => { const left = blocks.filter(b => (b.text || b.boxes.length) && !under(b, job.box)); left.splice(position(left, job.box), 0, ...fresh); return left; };
+  if (here) return change(() => { E.blocks = add(E.blocks); E.on = -1; });
+  const p = await ask("/page" + query({ doc: job.doc, key: job.key }));   // another page is open now
+  if (!p.again && (!job.visit || p.version === job.version)) await ask("/save", { doc: job.doc, key: job.key, blocks: add(p.blocks), done: p.done, cleared: p.cleared });
+}
+
+function clearBlocks() {
+  const go = () => {
+    change(() => { E.blocks = [empty()]; E.free = []; E.cleared = true; E.on = -1; const p = entry(E.key); if (p) p.done = false; });
+    foot(); toast(w.cleared, w.undoIt, () => undo(E.past, E.future));
+  };
+  E.page.edited || E.dirty || entry(E.key).done ? confirmBox(w.clearAsk, w.clearWhy, w.clearBlocks, go) : go();
 }
 function typing(e, area, i) {
-  if (e.isComposing) return;
+  if (e.isComposing || E.blocks[i].wait) return;
   const { selectionStart: a, selectionEnd: b, value } = area;
   if (e.key === "Backspace" && a === 0 && b === 0 && i) {
     e.preventDefault();
@@ -597,7 +709,7 @@ function pageMenu(e) {
     item(w.againButton, readAgain), item(w.restore, () => confirmBox(w.restoreAsk, w.restoreWhy, w.restoreGo, async () => {
       clearTimeout(E.saver); await E.queue; E.dirty = false;
       ask("/restore", { doc: E.doc.id, key: E.key }).then(refresh).then(() => open(E.key)).catch(wrong);
-    }), !E.page.edited && !E.dirty));
+    }), E.page.status === "drawn" || !E.page.edited && !E.dirty));
   body.append(menu); menu.firstChild.focus();
   setTimeout(() => addEventListener("click", closeMenu, { once: true }));
 }
@@ -720,7 +832,7 @@ function coach(i) {
 // ---------------------------------------------------------------- keys
 
 addEventListener("keydown", e => {
-  if (e.key === "Escape") closeMenu();
+  if (e.key === "Escape") { closeMenu(); if (drawing()) setDrawing(false); }
   if (route.name !== "edit" || !E.doc || document.querySelector("dialog, #coach")) return;
   const command = mac ? e.metaKey : e.ctrlKey, run = f => { e.preventDefault(); f(); }, key = e.key.toLowerCase(), field = e.target.tagName === "INPUT";
   if (command && key === "s") run(() => save());
@@ -728,10 +840,11 @@ addEventListener("keydown", e => {
   else if (command && e.code === "KeyF") run(findBox);
   else if (command && e.code === "KeyZ" && !field) run(() => e.shiftKey ? undo(E.future, E.past) : undo(E.past, E.future));
   else if (command && e.code === "KeyY" && !field) run(() => undo(E.future, E.past));
+  else if (e.code === "KeyD" && !command && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !$("draw").disabled) run(() => setDrawing(!drawing()));
   else if (e.key === "PageDown") run(() => step(1));
   else if (e.key === "PageUp") run(() => step(-1));
 });
-addEventListener("beforeunload", e => { if (E.dirty) e.preventDefault(); });
+addEventListener("beforeunload", e => { if (E.dirty || jobs.size) e.preventDefault(); });
 addEventListener("resize", () => fitAll());
 addEventListener("hashchange", () => show().catch(console.error));
 setLanguage(lang);

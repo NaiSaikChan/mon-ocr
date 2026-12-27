@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import export, feedback
 from .config import INPUT, rel
-from .feedback import with_boxes
+from .feedback import place, with_boxes
 from .library import FOLDER, Library, Refused
 from .reading import Engine
 
@@ -56,6 +56,8 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
                 self.reply({**self.library.view(self.doc(q["doc"])), "engine": self.engine.status()})
             elif url.path == "/page":
                 self.reply(self.library.page_view(self.doc(q["doc"]), q["key"]))
+            elif url.path == "/block":
+                self.reply(self.engine.block_answer(q["name"]))
             elif url.path == "/image":
                 doc = self.doc(q["doc"])
                 self.library.page(doc, q["key"])  # only keys that exist become a path
@@ -149,8 +151,11 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
         self.library.delete(doc)
 
     def do_save(self, doc, sent):
-        self.library.save(doc, sent["key"], sent["blocks"], bool(sent["done"]))
+        self.library.save(doc, sent["key"], sent["blocks"], bool(sent["done"]), bool(sent.get("cleared")))
         return self.library.page_view(doc, sent["key"])
+
+    def do_read_block(self, doc, sent):
+        return {"name": self.engine.ask_block(doc, sent["key"], place({"boxes": [sent["box"]]})["boxes"][0])}
 
     def do_again(self, doc, sent):
         self.library.again(doc, sent["key"], int(sent["turn"]), bool(sent["margins"]))

@@ -182,7 +182,7 @@ def paragraphs(text: str) -> list[str]:
 def with_boxes(page: dict) -> list[dict]:
     """The paragraphs of a page, each with its label and its boxes in the picture (thousandths of the page)."""
     texts, places = paragraphs(page["text"]), page.get("places")
-    if not places or len(places) != len(texts) or not any(p["boxes"] for p in places):  # not placed yet
+    if not places or len(places) != len(texts) or not (page.get("cleared") or any(p["boxes"] for p in places)):  # not placed yet
         found = [b for b in layout.known(page["sha256"]) or [] if b["label"] not in PICTURES]
         lengths = [len(t) for t in texts]
         matches = layout.match(lengths, layout.sizes(found, sum(lengths)))
