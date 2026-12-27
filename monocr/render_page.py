@@ -19,7 +19,7 @@ from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from .config import CORPUS, FONTS_JSON, IMAGES, INPUT, ROOT, rel
-from .render import random_syllable_text, load_font, G
+from .render import draw_text, pick_family, pick_style, random_syllable_text, load_font, G
 from .shaping import require_shaping
 from .text import BLOCK_PROMPT, normalize, syllables, tidy
 
@@ -32,8 +32,21 @@ to_my = lambda n: "".join("၀၁၂၃၄၅၆၇၈၉"[int(c)] for c in str(
 LATIN = re.compile(r"[A-Za-z\u00c0-\u024f][A-Za-z\u00c0-\u024f0-9 .,;:'/&()\-]*[A-Za-z0-9.)]|[A-Za-z]")
 
 
-def up_factor(w: int, h: int) -> float:
-    return min(MAX_UP, max(1.0, math.sqrt(PAGE_PX / (w * h))))
+def up_factor(w: int, h: int, pixels: int = PAGE_PX) -> float:
+    return min(MAX_UP, max(1.0, math.sqrt(pixels / (w * h))))
+
+
+def vary_size(records, share, low=1_100_000):
+    """Show some pages with fewer pixels than PAGE_PX, so that a page can also be read small, which is faster."""
+    out = []
+    for r in records:
+        rng = random.Random(f"size/{r['id']}")
+        if r.get("task") == "page" and rng.random() < share:
+            w, h = r["size"]
+            pixels = rng.uniform(low, PAGE_PX)
+            r = {**r, "up": round(min(MAX_UP, math.sqrt(pixels / (w * h))), 3)}
+        out.append(r)
+    return out
 
 
 # ------------------------------------------------------------------ fonts and drawing
@@ -76,11 +89,12 @@ class Face:
     def width(self, t):
         return sum((self.l if lat else self.f).getlength(self.ink(s)) for lat, s in self.runs(t))
 
-    def draw(self, d, x, y, t, fill, stroke=0):
+    def draw(self, d, x, y, t, fill, stroke=0, style=None):
         for lat, s in self.runs(t):
             f = self.l if lat else self.f
             s = self.ink(s)
-            d.text((x, y + self.asc), s, font=f, fill=fill, anchor="ls", stroke_width=stroke, stroke_fill=fill)
+            if style and not lat: draw_text(d._image, (x, y + self.asc), s, f, style)
+            else: d.text((x, y + self.asc), s, font=f, fill=fill, anchor="ls", stroke_width=stroke, stroke_fill=fill)
             x += f.getlength(s)
 
 
@@ -128,8 +142,28 @@ def burmese(rng, lo, hi):
     return clean("".join(syl[s:s + n])).strip("၊။ ,")
 
 
+def phrases(rng):
+    """A few phrases for a page that says nearly the same again and again, as books of monastic rules do. On such pages
+    the model loses its place and leaves out sentences, unless it was trained on them."""
+    return [words(rng, rng.randint(2, 7)) for _ in range(rng.randint(3, 9))]
+
+
+def repetitive(rng, target, pool):
+    """Whole sentences come back with one phrase exchanged, separated by ။ or ။ ပ ။"""
+    mark = rng.choice(["။", " ။ ပ ။", "၊", " ။ ပ ။"])
+    frame, out = rng.choices(pool, k=rng.randint(2, 5)), ""
+    while len(out) < target:
+        now = [p for p in frame]
+        for _ in range(rng.choice([0, 1, 1, 2])): now[rng.randrange(len(now))] = rng.choice(pool)
+        if rng.random() < .25: now.append(rng.choice(pool))
+        out += " ".join(now) + (mark if rng.random() < .85 else "၊") + " "
+    return out.strip()
+
+
 def paragraph(rng, target, style):
-    if rng.random() < G["random_share"]:
+    if style.get("phrases"):
+        t = repetitive(rng, target, style["phrases"])
+    elif rng.random() < G["random_share"]:
         t = random_syllable_text(rng, max(2, target // 3))
         w = t.split(" ")
         for k in range(len(w)):
@@ -152,7 +186,8 @@ def paragraph(rng, target, style):
             e = english(rng, 1, 4)
             w[k] += rng.choice([f"({e})", f" {e} ", f" ({e}) ", f" {e} "])
         elif r < style["en"] + style["my"]:
-            w[k] += rng.choice(["({})", " ({}) "]).format(burmese(rng, 2, 8))
+            size = (5, 40) if style.get("dictionary") else (2, 8)
+            w[k] += rng.choice(["({})", " ({}) ", " = “{}” "][:3 if style.get("dictionary") else 2]).format(burmese(rng, *size))
         elif r < style["en"] + style["my"] + .18:
             a, b = rng.choice([("“", "”"), ("‘", "’")]); j = min(len(w) - 1, k + rng.randint(0, 6))
             w[k] = a + w[k]; w[j] += b
@@ -173,8 +208,9 @@ class Page:
         self.rng = rng
         self.px = rng.randint(24, 32)
         need = set(map(ord, "ကၚၛၜၝၞၟၠဳဴ၊။"))
-        fam = sorted({f["family"] for f in G["fonts"]})
-        pick = lambda: rng.choice([f for f in G["fonts"] if f["family"] == rng.choice(fam)] or G["fonts"])
+        def pick():
+            family = pick_family(rng, G["fonts"])
+            return rng.choice([f for f in G["fonts"] if f["family"] == family])
         self.body, self.head = pick(), pick() if rng.random() < .6 else None
         self.head = self.head or self.body
         self.latin = rng.choice(G["latin"])
@@ -187,6 +223,10 @@ class Page:
         self.blocks = []
         self.pics = []
         self.style = {"en": rng.choice([0, 0, .1, .3]), "my": rng.choice([0, 0, 0, .2])}
+        share = G["cfg"].get("repeat_share", 0)
+        if share and rng.random() < share: self.style = {"en": 0, "my": 0, "phrases": phrases(rng)}
+        share = G["cfg"].get("dictionary_share", 0)  # Mon words explained in Burmese
+        if share and rng.random() < share: self.style = {"en": .02, "my": .8, "dictionary": True}
 
     def face(self, k=1.0, head=False):
         return Face(self.head if head else self.body, self.latin, max(8, int(self.px * k)), self.nga)
@@ -218,7 +258,13 @@ class Page:
             if fixed: return None
             ls = ls[:room]; ls[-1] = (ls[-1][0], self.rng.random() < .5)
         out = []
-        sp, xs = f.width(" "), []
+        # Headings and some paragraphs in artificial bold, or a few words of a paragraph, as in dictionaries.
+        style, span = None, (0, 0)
+        if not stroke and self.rng.random() < G["cfg"].get("styled", 0) * (2 if head else 1):
+            style, total = pick_style(self.rng, f.px), sum(len(ws) for ws, _ in ls)
+            a = self.rng.randrange(max(1, total))
+            span = (0, total) if head or self.rng.random() < .25 else (a, a + self.rng.randint(1, 8))
+        sp, xs, count = f.width(" "), [], 0
         for n, (ws, full) in enumerate(ls):
             ws = [q for q in ws if q]
             if not ws: continue
@@ -229,7 +275,8 @@ class Page:
             elif self.justify and full and len(ws) > 1: g = sp + (av - tot) / (len(ws) - 1)
             xs.append(left); cx = left
             for q, qw in zip(ws, wd):
-                f.draw(self.d, cx, y + n * lh, q, 255, stroke); cx += qw + g
+                f.draw(self.d, cx, y + n * lh, q, 255, stroke, style if span[0] <= count < span[1] else None)
+                cx += qw + g; count += 1
             xs.append(cx - g); out.append((ws, full))
         if not out: return None
         # Re-join: a word broken at a syllable has no space in the text.
@@ -620,6 +667,23 @@ def unreadable(path):
     return bool(two_tone > .985 and core < .4)
 
 
+def listed(names):
+    """"000055-000057 000060" -> the three numbers of the range and the single one."""
+    out = set()
+    for part in names.split():
+        a, _, b = part.partition("-")
+        out |= set(range(int(a), int(b or a) + 1))
+    return out
+
+
+def real_lines(rc):
+    """(image, label) of the crops in input/real/ that config.toml names for training."""
+    from .evaluate import real_records
+    use = listed(rc.get("real_lines", "")) - listed(rc.get("real_lines_left_out", ""))
+    return [(Path(r["image_path"]), r["target"]) for r in real_records()
+            if r["id"].isdigit() and int(r["id"]) in use] if use else []
+
+
 def final(cfg):
     """`./mon render final`: altered copies of the real pages in input/pages/train/ and of the pages corrected in
     `./mon feedback`, mixed with new computer-made pages and images of the earlier stages. Pages in
@@ -633,7 +697,8 @@ def final(cfg):
     corrected = feedback.pages("train")
     share = min(rc["copies"], max(1, rc["feedback"] // max(1, len(corrected))))
     pages += [(i.stem, i, target, share, False) for i, target in corrected]
-    if not pages: sys.exit("No pair of image and text in input/pages/train/ yet, and no checked page in ./mon feedback")
+    crops = real_lines(rc)
+    if not pages and not crops: sys.exit("No pair of image and text in input/pages/train/ yet, and no checked page in ./mon feedback")
     for need in ("page", *rc["extra"]):
         if not (IMAGES / need / "train.jsonl").exists(): sys.exit(f"Run ./mon render {need} first")
     first = cfg["page"]["render"]["train"]  # number the new pages after those of the page stage, so that none repeats
@@ -641,6 +706,15 @@ def final(cfg):
     records = [r for r in made if not unreadable(out / r["image"])]
     print(f"left out {len(made) - len(records)} unreadable images")
     folder = out / "real"; shutil.rmtree(folder, ignore_errors=True); folder.mkdir(parents=True)
+    for img, target in crops:
+        line = Image.open(img).convert("RGB")
+        for k in range(rc["real_line_copies"]):
+            r = random.Random(f"line/{img.stem}/{k}")
+            im = altered(line, r, False)
+            if r.random() < .4: im = im.resize((max(32, int(im.width * .62)), max(16, int(im.height * .62))), Image.BOX)
+            name = f"line_{img.stem}_{k:03d}.png"; im.save(folder / name, compress_level=1)
+            records.append({"id": f"crop-{img.stem}-{k}", "task": "line", "image": f"real/{name}", "prompt": BLOCK_PROMPT,
+                            "size": list(im.size), "target": target, "font": "real"})
     for stem, img, target, copies, crop_top in pages:
         page = Image.open(img).convert("RGB"); big = math.sqrt(PAGE_PX / (page.width * page.height))
         if big < 1: page = page.resize((int(page.width * big), int(page.height * big)), Image.LANCZOS)  # large scans
@@ -649,6 +723,7 @@ def final(cfg):
             name = f"{stem}_{k:03d}.png"; im.save(folder / name, compress_level=1)
             records.append({"id": f"real-{stem}-{k}", "task": "page", "image": f"real/{name}", "prompt": BLOCK_PROMPT,
                             "size": list(im.size), "target": target, "font": "real", "up": round(up_factor(*im.size), 3)})
+    records = vary_size(records, rc.get("small_share", 0))
     for name, n in rc["extra"].items():
         old = [json.loads(l) for l in (IMAGES / name / "train.jsonl").open(encoding="utf-8")]
         records += [{**r, "image": f"../{name}/{r['image']}"} for r in random.Random(3).sample(old, min(n, len(old)))]
@@ -657,4 +732,4 @@ def final(cfg):
     for name, recs in (("train", records), ("val", val)):
         write_jsonl(out / f"{name}.jsonl", [{**r, "target": tidy(r["target"])} for r in recs])
     print(f"\u2705 final: {len(records)} training images, {sum(p[3] for p in pages)} of them copies of "
-          f"{len(pages)} real pages ({len(corrected)} from feedback)")
+          f"{len(pages)} real pages ({len(corrected)} from feedback), and copies of {len(crops)} real lines")

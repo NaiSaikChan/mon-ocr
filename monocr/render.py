@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from .config import CORPUS, FONTS_JSON, IMAGES, ROOT, rel
 from .shaping import require_shaping
@@ -42,6 +42,11 @@ def cut_syllables(text: str, max_chars: int) -> str:
 CONSONANTS = [chr(c) for c in (*range(0x1000, 0x1022), *range(0x105A, 0x105E)) if c != 0x1008]
 
 
+# Letters that differ by a small stroke or loop: mixed up most often when they are bold or worn.
+LOOKALIKES = "\u1005\u105c\u1001\u1005\u105c\u1012\u1013\u1017\u1015\u101d\u105a\u1004"
+SUBSCRIPTS = "\u105a\u105c\u1005\u1007\u1002\u100d\u1015\u100a\u1012\u1010\u1017\u1019\u1000\u101c"
+
+
 def is_consonant(c: str) -> bool:
     return c in CONSONANTS
 
@@ -59,7 +64,10 @@ def random_syllable_text(rng: random.Random, n: int) -> str:
             continue
         syl = rng.choice(G["syllables"])
         if is_consonant(syl[0]) and rng.random() < 0.33:
-            syl = rng.choice(CONSONANTS) + syl[1:]
+            syl = rng.choice(LOOKALIKES if rng.random() < 0.4 else CONSONANTS) + syl[1:]
+        k = syl.find("\u1039")  # stacked letters: another lower one
+        if 0 < k < len(syl) - 1 and rng.random() < 0.3:
+            syl = syl[:k + 1] + rng.choice(SUBSCRIPTS) + syl[k + 2:]
         out.append(syl)
         if rng.random() < 0.3:
             out.append(" ")
@@ -163,14 +171,66 @@ def compose(mask: Image.Image, rng: random.Random, bg, fg) -> Image.Image:
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
-def render(text_lines: list[str], font, rng: random.Random, align: str, indent: int):
+STYLES = ("smear", "stroke", "slant")
+
+
+def pick_style(rng: random.Random, px: int) -> tuple[str, float]:
+    """Artificial bold and italic, as word processors make them when a font has no such style.
+
+    smear: printed twice, a little to the right, so only upright strokes get thicker and small loops close:
+    bold CA (U+1005) then looks much like BBA (U+105C). stroke: every stroke gets thicker.
+    """
+    kind = rng.choices(STYLES, [0.55, 0.3, 0.15])[0]
+    return kind, {"smear": px * rng.uniform(0.025, 0.07), "stroke": px * rng.uniform(0.012, 0.035),
+                  "slant": rng.uniform(0.12, 0.3)}[kind]
+
+
+def draw_text(canvas: Image.Image, xy: tuple[float, float], text: str, font, style=None, stroke: float = 0):
+    """Draw on a one-channel mask, `xy` = left end of the baseline."""
+    draw = ImageDraw.Draw(canvas)
+    if style is None:
+        draw.text(xy, text, font=font, fill=255, anchor="ls", stroke_width=stroke)
+        return
+    kind, k = style
+    if kind == "stroke":
+        draw.text(xy, text, font=font, fill=255, anchor="ls", stroke_width=k)
+        return
+    # The other two need a layer of their own.
+    m = font.size
+    w, h = int(font.getlength(text)) + 4 * m, 5 * m
+    layer = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(layer).text((2 * m, 3 * m), text, font=font, fill=255, anchor="ls")
+    if kind == "smear":
+        out = layer
+        for shift in np.arange(0.5, k + 0.25, 0.5):
+            out = ImageChops.lighter(out, layer.transform((w, h), Image.AFFINE, (1, 0, -float(shift), 0, 1, 0), Image.BILINEAR))
+        layer = out
+    else:  # the baseline stays where it is
+        layer = layer.transform((w, h), Image.AFFINE, (1, k, -k * 3 * m, 0, 1, 0), Image.BICUBIC)
+    x, y = round(xy[0]) - 2 * m, round(xy[1]) - 3 * m
+    old = canvas.crop((x, y, x + w, y + h))
+    canvas.paste(ImageChops.lighter(old, layer), (x, y))
+
+
+def styled_runs(rng: random.Random, text: str, px: int) -> list[tuple[str, tuple | None]]:
+    """The text cut into pieces with their style: one stretch of syllables, or everything, is bold or italic."""
+    style = pick_style(rng, px)
+    syl = syllables(text)
+    if len(syl) < 3 or rng.random() < 0.4:
+        return [(text, style)]
+    a = rng.randrange(len(syl) - 1)
+    b = rng.randint(a + 1, min(len(syl), a + 12))
+    return [r for r in (("".join(syl[:a]), None), ("".join(syl[a:b]), style), ("".join(syl[b:]), None)) if r[0]]
+
+
+def render(text_lines: list[str], font, rng: random.Random, align: str, indent: int, styled: float = 0):
+    """`styled`: how often a line gets artificial bold or italic letters."""
     ascent, descent = font.getmetrics()
     line_h = int((ascent + descent) * rng.uniform(0.9, 1.3))
     widths = [font.getlength(t) for t in text_lines]
     max_w = int(max(widths))
     margin = ascent + descent
     canvas = Image.new("L", (max_w + indent + 2 * margin, line_h * len(text_lines) + 2 * margin), 0)
-    draw = ImageDraw.Draw(canvas)
     for k, (t, w) in enumerate(zip(text_lines, widths)):
         if align == "center":
             x = margin + (max_w - w) / 2
@@ -178,7 +238,10 @@ def render(text_lines: list[str], font, rng: random.Random, align: str, indent: 
             x = margin + max_w - w
         else:
             x = margin + (indent if k == 0 else 0)
-        draw.text((x, margin + k * line_h), t, font=font, fill=255)
+        runs = styled_runs(rng, t, font.size) if styled and rng.random() < styled else [(t, None)]
+        for part, style in runs:
+            draw_text(canvas, (x, margin + k * line_h + ascent), part, font, style)
+            x += font.getlength(part)
     bbox = canvas.getbbox()
     if bbox is None:
         return None
@@ -268,13 +331,24 @@ def init_worker(stage: str, split: str, cfg: dict, lines: list[str], train_lines
              random_share=0 if held_out else cfg.get("random_share", 0))
 
 
+# Families that books and documents are set in. The others are mostly for titles.
+TEXT_FAMILIES = {"Padauk", "Pyidaungsu", "MON3 Anonta 1", "Noto Sans Myanmar", "Noto Serif Myanmar"}
+
+
+def pick_family(rng: random.Random, fonts: list[dict]) -> str:
+    """Families are equally likely, but at least half of the images use a text font."""
+    names = sorted({f["family"] for f in fonts})
+    common = [n for n in names if n in TEXT_FAMILIES]
+    return rng.choice(common if common and rng.random() < 0.4 else names)
+
+
 def pick_font(rng: random.Random, text: str) -> dict | None:
-    """A font that has every character. Families are equally likely (Padauk has two files, but counts once)."""
+    """A font that has every character. Padauk has two files, but counts once."""
     need = {ord(c) for c in text if not c.isspace()}
     usable = [f for f in G["fonts"] if need <= f["cmap"]]
     if not usable:
         return None
-    family = rng.choice(sorted({f["family"] for f in usable}))
+    family = pick_family(rng, usable)
     return rng.choice([f for f in usable if f["family"] == family])
 
 
@@ -306,7 +380,7 @@ def make_sample(i: int):
         align = rng.choices(["left", "center", "right"], [0.85, 0.1, 0.05])[0]
         indent = px * rng.randint(1, 3) if align == "left" and rng.random() < 0.3 else 0
 
-    mask = render(text_lines, font, rng, align, indent)
+    mask = render(text_lines, font, rng, align, indent, G["cfg"].get("styled", 0))
     if mask is None:
         return None
     bg, fg = pick_colors(rng)

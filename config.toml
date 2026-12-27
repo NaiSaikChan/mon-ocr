@@ -7,6 +7,10 @@ revision = "4b3f4752bd4d40680afdf756f8fced3b3b55e714"   # fixed model version
 dtype = "auto"            # auto | bfloat16 | float32
 kernel = "auto"           # auto | matmul | torch  (how linear attention is computed)
 
+[read]
+engine = "auto"           # auto | mlx | torch  (auto: MLX on a Mac, where it is about three times as fast)
+bits = 8                  # for MLX: 4 | 8 | 16 bits a weight. 4 is faster still, with a few more errors
+
 [text]
 val = 0.1                 # share of paragraphs kept for validation (never trained on)
 test = 0.1
@@ -21,6 +25,7 @@ test = 300
 # where a line comes from: word runs / syllable spans / random syllables / single words
 mix = [0.45, 0.2, 0.25, 0.1]
 font_px = [18, 90]
+styled = 0.4              # artificially bold or slanted letters, for this share of the images
 
 [line.train]
 lr = 2e-4
@@ -39,6 +44,7 @@ test = 100
 chars = [60, 350]
 width_em = [12, 30]
 font_px = [20, 38]
+styled = 0.1
 random_share = 0.25
 
 [paragraph.train]
@@ -59,6 +65,9 @@ val = 24
 test = 60
 max_chars = 4200
 random_share = 0.12
+styled = 0.25             # artificially bold or slanted words and headings, for this share of the paragraphs
+repeat_share = 0.1        # pages that say nearly the same again and again: the model must not lose its place
+dictionary_share = 0.08   # Mon words explained in Burmese
 layout_share = 0.2        # also teach where the blocks are, for this share of the pages
 block_share = 0.35        # also cut up to two blocks out of this share of the pages
 
@@ -78,10 +87,14 @@ max_new_tokens = 3200
 
 # ---------------------------------------------------------------- stage 4: real pages from input/pages/train
 [final.render]
-train = 1100              # new computer-made pages
-copies = 60               # altered copies of each real page
-feedback = 1200           # altered copies of all pages from `./mon feedback` together, at most `copies` of each
-extra = {line = 1500, paragraph = 500}
+train = 1500              # new computer-made pages
+copies = 20               # altered copies of each real page
+feedback = 1300           # altered copies of all pages from `./mon feedback` together, at most `copies` of each
+extra = {line = 16000, paragraph = 2000}
+small_share = 0.35        # images that are shown smaller, so that reading also works at a lower resolution
+real_lines = ""           # crops of input/real/ to train on, by number: "55-100". `./mon eval real` leaves them out
+real_lines_left_out = ""  # crops inside that range that stay out of training
+real_line_copies = 40
 keep_lines = ["page004"]          # real pages where each typed line is a printed line
 text_at_top_edge = ["page006"]    # real pages that must not be cropped at the top
 

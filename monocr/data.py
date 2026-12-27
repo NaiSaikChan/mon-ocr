@@ -35,9 +35,9 @@ def fitted_size(width: int, height: int, max_size=(3072, 2048), min_size=(1792, 
 
 
 def load_image(path: str | Path, up: float = 1.0) -> Image.Image:
-    """`up` enlarges small page images first (see render_page.up_factor)."""
+    """`up` enlarges small page images first (see render_page.up_factor); below 1 it makes them smaller."""
     img = Image.open(path).convert("RGB")
-    if up > 1:
+    if up != 1:
         img = img.resize((round(img.width * up), round(img.height * up)), Image.Resampling.LANCZOS)
     size = fitted_size(*img.size)
     return img if img.size == size else img.resize(size, Image.Resampling.LANCZOS)
