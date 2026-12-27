@@ -22,7 +22,7 @@ echo "▶️  2/3  Python 3.12"
 [ -x .venv/bin/python ] || uv venv --python 3.12 .venv
 
 echo "▶️  3/3  Libraries (exact versions)"
-uv pip install --python .venv/bin/python -r requirements.lock
+uv pip install --python .venv/bin/python -r requirements.lock -r requirements-mac.lock
 
 chmod +x mon
 echo

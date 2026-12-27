@@ -78,8 +78,13 @@ def to_device(batch, device: str):
     return {k: v.to(device) for k, v in inputs.items()}, where.to(device), labels.to(device)
 
 
+def repeats(tail: list[int]) -> bool:
+    """True for the last 400 tokens of an answer that only repeats itself, with a period of at most 130."""
+    return any(tail[k:] == tail[:-k] for k in range(1, 131))
+
+
 class LoopStop(StoppingCriteria):
-    """Ends an answer that only repeats itself: its last 400 tokens have a period of at most 130."""
+    """Ends an answer that only repeats itself."""
 
     def __init__(self, rows: int, pad: int):
         self.steps, self.hit, self.ended = 0, [False] * rows, {EOS_ID, pad}
@@ -90,7 +95,7 @@ class LoopStop(StoppingCriteria):
         if self.steps > 450 and self.steps % 50 == 0:
             for i, row in enumerate(ids[:, -400:].tolist()):
                 # A finished row is filled up with padding, which repeats too.
-                if not self.ended & set(row) and any(row[k:] == row[:-k] for k in range(1, 131)):
+                if not self.ended & set(row) and repeats(row):
                     done[i] = self.hit[i] = True
         return done
 
@@ -98,6 +103,8 @@ class LoopStop(StoppingCriteria):
 @torch.no_grad()
 def generate(model, processor, images: list, prompts: list[str], max_new_tokens: int, stop_loops: bool = False) -> list[dict]:
     """Greedy answers for one batch: {"out", "tokens", "loop", "cut"}. cut: stopped at the length limit."""
+    if not isinstance(model, torch.nn.Module):  # an MlxModel
+        return model.generate(processor, images, prompts, max_new_tokens, stop_loops)
     tok = processor.tokenizer
     was_training, side = model.training, tok.padding_side
     model.eval()
@@ -141,6 +148,9 @@ def free_memory(device: str):
         torch.mps.empty_cache()
     elif device == "cuda":
         torch.cuda.empty_cache()
+    elif device == "mlx":
+        import mlx.core as mx
+        mx.clear_cache()
 
 
 def memory_gb(device: str) -> tuple[float, float]:
@@ -151,7 +161,9 @@ def memory_gb(device: str) -> tuple[float, float]:
 
 
 def is_oom(e: BaseException) -> bool:
-    return isinstance(e, torch.OutOfMemoryError) or "out of memory" in str(e).lower()
+    text = str(e).lower()  # the other two are how MLX says it
+    return isinstance(e, torch.OutOfMemoryError) or any(
+        t in text for t in ("out of memory", "insufficient memory", "attempting to allocate"))
 
 
 def best_adapter(stage: str) -> Path:

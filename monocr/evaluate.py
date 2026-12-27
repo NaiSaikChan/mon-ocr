@@ -97,14 +97,17 @@ def newest_stage() -> str:
 
 
 def load(cfg: dict, name: str, fast: bool = False):
-    """`fast` is for reading only: half precision, and the adapter merged into the model. On an M4 it is 1.6 times as
-    fast, with the same number of errors on the test pages."""
+    """The model for reading. On a Mac this is an MlxModel, unless config.toml says `engine = "torch"`. For torch, `fast`
+    means half precision with the adapter merged into the model: 1.6 times as fast on an M4, with as few errors."""
+    from . import mlx_reader
     from .model import add_lora, best_adapter, load_base, load_processor, pick_device
     device = pick_device()
     if name == "published":  # the merged model from Hugging Face, for a computer without `runs/`
         cfg = {**cfg, "model": {**cfg["model"], "base": PUBLISHED, "revision": "main"}}
     rt = runtime(cfg, "line" if name in ("base", "published") else name)
     adapter = None if name in ("base", "published") else best_adapter(name)
+    if mlx_reader.chosen(cfg):
+        return mlx_reader.load(cfg, name, adapter), load_processor(cfg), rt
     if fast:
         rt = {**rt, "dtype": "bfloat16"}
     model = load_base(cfg, rt, device)
@@ -155,7 +158,11 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
     if name is None:
         name = newest_stage() if data in ("real", "pages", "feedback") else data
     if data == "real":
-        recs = real_records()[: limit or None]
+        from .render_page import real_lines
+        trained = {str(p) for p, _ in real_lines(cfg["final"]["render"])}
+        recs = [r for r in real_records() if r["image_path"] not in trained][: limit or None]
+        if trained:
+            print(f"{len(trained)} crops are left out: config.toml names them for training (real_lines)")
     elif data in ("pages", "feedback"):
         recs = page_records(data)[: limit or None]
     else:

@@ -24,7 +24,7 @@ flowchart TB
     subgraph whole["For users"]
         appbox["app.py, web/<br>library.py, reading.py<br>export.py"]
     end
-    shared["Shared: model.py, data.py, kernel.py, text.py, language.py, config.py, config.toml"]
+    shared["Shared: model.py, mlx_reader.py, data.py, kernel.py, text.py, language.py, config.py, config.toml"]
     base["Surya OCR 2.5 + Mon LoRA adapter"]
     cli --> make & train & use & fix & whole
     whole -- "reads with read_pdf.py" --> use
@@ -59,6 +59,7 @@ flowchart TB
 | `language.py`, `syllables.json` | Tells Mon from Burmese words, and gives Burmese words their own letters | shared |
 | `data.py` | Image sizes and batches | shared |
 | `model.py` | Loads Surya with an adapter, and reads images | shared |
+| `mlx_reader.py` | Reads images with MLX, Apple's library for the GPU of a Mac. Only for reading, not for training | shared |
 | `kernel.py` | One calculation of Surya, rewritten for Apple's GPU | shared |
 | `config.py`, `shaping.py` | Folders and settings; check that stacked letters are drawn correctly | shared |
 
@@ -73,7 +74,7 @@ flowchart TB
 | `runs/` | Trained adapters | No |
 | `output/` | Text that was read from pages | No |
 | `library/` | Documents of `./mon app`: files, page pictures, texts | No |
-| `tests/` | Tests of the text rules, the kernel, batching, pages and feedback | Yes |
+| `tests/` | Tests of the text rules, the kernel, batching, drawing, reading, pages and feedback | Yes |
 
 ## Training
 
@@ -113,7 +114,15 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 6. A page that is more than 4% off, or that repeats, is read again in two halves. If it repeated, print that shines through from the other side of the paper is removed first. The new text is kept only if it is better. The first one stays in `first_read/`.
 7. At the end, headers that are still in the text are left out of `NAME.txt`, by comparing first and last lines.
 
-The model is loaded in half precision with the adapter merged into it.
+## Reading fast on a Mac
+
+`evaluate.load` returns the model for every command that reads. On a Mac with Apple Silicon this is an `MlxModel` from `mlx_reader.py`:
+
+1. The first time, the adapter is merged into Surya and the language model is stored with 8 bits a weight in `work/mlx/`. This takes about a minute. The name contains a checksum of the adapter, so a new adapter is converted again by itself.
+2. The images are looked at one by one. Then all answers are written together, one token for each page at a time.
+3. A page that is finished leaves the batch, so the others get faster.
+
+`generate` in `model.py` gives the same kind of answer with both libraries, so nothing else depends on the choice. `engine` in `[read]` of `config.toml` can force `torch`, which is also used on Linux. Then the model is loaded in half precision with the adapter merged into it.
 
 ## Corrections
 
@@ -177,6 +186,7 @@ flowchart LR
 | Find headers by comparing pages, not with the model's layout answer | Takes a fraction of a second a page instead of 11 seconds, and also finds the header of a book the model has not seen | A header that is printed once is not found |
 | Decide Mon or Burmese by rule, after reading | Can be checked and corrected without training | Unclear single words stay as they were read |
 | Four stages | Each can be checked alone, and training goes from easy to hard | They must run in order |
+| Read with MLX on a Mac, train with torch | Several times as fast, with as few errors on the test pages | Thirty more libraries on the Mac, and a converted copy of the model (800 MB) |
 | Fixed library versions | `kernel.py` replaces an internal part of transformers 5.17.0 | Every upgrade needs new checks |
 
 ## Decision: corrections are whole pages in a local browser page

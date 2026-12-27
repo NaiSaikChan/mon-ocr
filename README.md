@@ -75,7 +75,7 @@ bash setup.sh      # once, on a Mac with Apple Silicon
    If the blocks in the picture are wrong, use *Draw block*: the part you drag around is read at once, and only that part. It replaces older blocks under it. *Clear all blocks* empties one page, and *Show blocks* hides or shows the frames.
 4. **Export.** Choose the file type, the name and the pages. Word, PDF and EPUB files contain the font Pyidaungsu, so they look right on computers without a Mon font. Text can be searched in and copied from the PDF.
 
-- **Expect 15 to 35 seconds a page** on an M4. You can pause, close the browser, or stop the program: it continues where it was.
+- **Expect 4 to 12 seconds a page** on an M4. You can pause, close the browser, or stop the program: it continues where it was.
 - **Your files stay on your computer**, in `library/`. Git ignores this folder. Delete a document on the first screen to remove it.
 - **Only text is exported.** Photos, tables and columns of the original are not.
 - **Without a model of your own** in `runs/`, it uses the published one and downloads it the first time (1.4 GB).
@@ -120,7 +120,7 @@ cp configs/published.toml config.toml
 |---|---|---|
 | `input/text/` | Mon text as `.txt` (Unicode, UTF-8), one paragraph per line | `MonText4OCR.txt` |
 | `input/fonts/` | `.ttf` or `.otf` fonts that support Mon | Four fonts |
-| `input/real/` | Test crops with their true text: `0001.png` and `0001.txt` | No |
+| `input/real/` | Test crops with their true text: `0001.png` and `0001.txt`. Crops named in `real_lines` in `config.toml` are for training instead | No |
 | `input/pages/train/` | Real pages with their true text, for the last training stage | [Five pages](input/pages/README.md) |
 | `input/pages/test/` | Real pages with their true text, for testing only | No |
 | `input/feedback/` | Pages you corrected in [`./mon feedback`](#6-correct-mistakes-and-train-on-them). Made by the program | No |
@@ -170,7 +170,7 @@ This needs a trained `paragraph` model and a GPU with about 40 GB. First downloa
 | 1 | `./mon render page` | Draws book, newspaper, magazine and grammar pages with one to three columns |
 | 2 | `./mon train page` | Trains on them, mixed with lines and paragraphs. It needs the images of `render line` and `render paragraph` |
 | 3 | `./mon eval page` | Measures the model on computer-made pages |
-| 4 | `./mon render final` | Makes 60 altered copies of each real page in `input/pages/train/` and mixes them with new computer-made pages |
+| 4 | `./mon render final` | Makes altered copies of each real page in `input/pages/train/`, of your corrected pages, and of the crops named in `real_lines` (`config.toml`), and mixes them with new computer-made pages |
 | 5 | `./mon train final` | A short last stage on that mix |
 | 6 | `./mon eval pages` | Tests on your pages in `input/pages/test/` |
 
@@ -201,7 +201,8 @@ brew install poppler                    # once: the tools that open a PDF
 The text of each page goes to `output/books/book/page0001.txt`, and all pages together to `output/books/book.txt`.
 
 - **Headers, footers and page numbers are left out.** The program compares the edges of each page with the pages around it, and cuts off lines that come back. Use `--keep-margins` to read them too. Look at a few pages: a header that is printed only once, or that moves a lot in an old scan, can stay in the text.
-- **Speed follows your computer.** It starts with 4 pages at once, goes to 8 if that is faster, and goes back when the memory is full. Expect 15 to 35 seconds a page on an M4, and more for bad scans.
+- **Speed follows your computer.** It starts with 4 pages at once, goes to 8 if that is faster, and goes back when the memory is full. Expect 4 to 12 seconds a page on an M4, and more for bad scans.
+- **On a Mac, pages are read with [MLX](https://github.com/ml-explore/mlx),** about three times as fast as before with the same text. The first reading with a new model takes a minute longer, because the model is converted into `work/mlx/`. `[read]` in `config.toml` has the settings: `bits = 4` is faster still, with a few more errors. If you installed this project before MLX was added, run `./setup.sh` again.
 - **Stop with Ctrl-C** at any time. The same command continues.
 - **Your corrections are used.** Pages that you marked as correct in `./mon feedback` are taken from there and not read again.
 - **Skipped text is looked for.** When the PDF holds text, even in an old font, its length is compared with what was read. Pages that differ, or that repeat in a loop, are read again in two halves. On old paper, print that shines through from the other side is removed first. The ones that still look wrong are listed at the end. For scanned books only loops can be found.

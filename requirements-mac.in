@@ -1,0 +1,3 @@
+# Only for reading on a Mac with Apple Silicon: see monocr/mlx_reader.py. To change the lock file:
+# uv pip compile requirements-mac.in -c requirements.lock --no-annotate -o /tmp/mac.lock, then keep the lines that requirements.lock lacks
+mlx-vlm==0.8.6
