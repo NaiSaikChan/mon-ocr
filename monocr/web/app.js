@@ -343,7 +343,7 @@ async function edit(id, here) {
 }
 
 function poll() {
-  const busy = E.doc.state === "queued", placing = E.page && !E.page.searched && E.page.status === "read" && E.doc.engine.phase === "blocks";
+  const busy = E.doc.state === "queued", placing = E.page && !E.page.again && !E.page.searched && E.page.status === "read";
   again(async () => {
     const mine = E;
     try {
@@ -359,7 +359,7 @@ function poll() {
       else if (placing) await boxesFound();
       if (doc.ready) allowExport();
     } finally { if (mine === E) poll(); }
-  }, busy ? 1500 : placing ? 3000 : 8000);
+  }, busy ? 1500 : E.doc.engine.phase === "blocks" ? 3000 : 8000);
 }
 function allowExport() { document.querySelectorAll(".steps button")[3]?.removeAttribute("disabled"); }
 
@@ -421,18 +421,22 @@ async function open(key, same = false) {
   document.querySelector("#rail [aria-current=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   say("");
   $("where").textContent = pageName(p) + (E.doc.files.length > 1 && pageName(p) !== p.file ? ` (${p.file})` : "");
-  const [file, n] = key.split("-"), turn = E.doc.files.find(f => f.id === file).turns[+n] || 0;
+  const sharp = v => "/view" + query({ doc: id, key, v });   // drawn from the original file, not from the small picture
   const sheet = src => $("paper").replaceChildren(el("div", { id: "sheet", style: { width: E.zoom + "%" } }, el("img", { id: "image", src, alt: w.image, draggable: false })));
-  const thumb = "/thumb" + query({ doc: id, file, page: +n, turn });
   if (p.status === "waiting" && !p.again) {
-    sheet(thumb);
+    sheet(sharp(""));
     $("text").replaceChildren(el("div", { class: "empty" }, el("p", {}, w.waitingPage)));
     return buttons();
   }
   const got = await ask("/page" + query({ doc: id, key }));
   if (key !== E.key) return;
   E.page = got; E.blocks = got.blocks; E.free = got.free;
-  sheet(got.picture ? "/image" + query({ doc: id, key, v: got.version }) : thumb);
+  sheet(got.picture ? "/image" + query({ doc: id, key, v: got.version }) : sharp(got.version));
+  if (got.picture) {   // the picture that was read is there at once; the sharper one follows
+    const better = new Image(), shown = $("image");
+    better.onload = () => { shown.src = better.src; };
+    better.src = sharp(got.version);
+  }
   $("paper").scrollTop = $("text").scrollTop = 0;
   if (got.again) { $("text").replaceChildren(el("div", { class: "empty" }, el("p", {}, w.waitingAgain))); return buttons(); }
   if (!E.blocks.length) E.blocks = [{ text: "", label: "Text", boxes: [] }];

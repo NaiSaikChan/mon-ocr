@@ -14,12 +14,12 @@ import sys
 import threading
 import time
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from . import blocks as layout
 from . import read_pdf
 from .config import rel, write_json
-from .library import Library, turned
+from .library import Library, photo, turned
 from .render_page import PAGE_PX
 
 CHUNK = 16  # pages prepared together: fewer than in `./mon pdf`, so that the first ones are ready sooner
@@ -213,14 +213,8 @@ class Engine(threading.Thread):
             w, h = read_pdf.page_sizes(source)[number]
             im = read_pdf.picture(source, number, 72 * math.sqrt(PAGE_PX / (w * h)))
         else:
-            with Image.open(source) as opened:
-                im = ImageOps.exif_transpose(opened)
-                if im.mode in ("RGBA", "LA", "P"):  # a transparent background is paper, not black
-                    im = im.convert("RGBA")
-                    im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
-                im = im.convert("RGB")
-            im = resized(im)
-        return {"page": k, "image": turned(im, turn), "record": {"status": "read", "model": self.name, "inside": 0}}
+            im = resized(photo(source))
+        return {"page": k, "image": turned(im, turn), "record": {"status": "read", "model": self.name, "inside": 0, "turn": turn}}
 
     # ---------------------------------------------------------------- where the paragraphs are
 

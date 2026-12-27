@@ -151,7 +151,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
 #state.bad { color: var(--bad); font-weight: 700; white-space: normal; }
 #paper { position: relative; flex: 1; overflow: auto; background: #f8f8fa; }
 #sheet { position: relative; width: 100%; margin: 0 auto; }
-#sheet img { display: block; width: 100%; user-select: none; }
+#sheet img { display: block; width: 100%; min-height: 200px; user-select: none; }
 .box { position: absolute; padding: 0; border: 1.5px solid #8a153866; border-radius: 3px; background: none; }
 .box:hover { background: #e3a21a26; }
 .box.on { border: 2.5px solid var(--gold); background: #f2b63240; }

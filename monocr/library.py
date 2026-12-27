@@ -11,6 +11,7 @@ done. Nothing here is used for training: that is what `./mon feedback` is for.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import secrets
@@ -31,6 +32,7 @@ from .feedback import paragraphs, place, with_boxes, without_text
 FOLDER = ROOT / "library"
 TURNS = (0, 90, 180, 270)
 THUMB = 280  # pixels
+SHARP = 2400  # width in pixels of the page on the screen: sharp on a Retina display, and when it is enlarged
 
 
 class Refused(ValueError):
@@ -60,6 +62,7 @@ class Library:
         self.lock = threading.RLock()
         self.docs: dict[str, dict] = {}
         self.pages: dict[str, dict[str, dict]] = {}
+        self.sharp: dict[tuple, bytes] = {}  # the last pages that were shown
         self.replaced: dict[str, dict[str, str]] = {}  # texts before the last "replace all", to undo it
         for f in sorted(folder.glob("*/document.json")):
             try:
@@ -328,6 +331,29 @@ class Library:
                     "edited": page["text"] != page["read"], "searched": layout.known(page["sha256"]) is not None,
                     "free": without_text(page, [b for p in found for b in p["boxes"]]) if page["status"] == "read" else []}
 
+    def view_picture(self, doc: dict, k: str) -> bytes:
+        """The page for the screen, drawn from the original file. Larger than what the model reads, but the same part of
+        the page, so that the boxes fit."""
+        if k not in self.keys(doc):
+            raise Refused("no-page")
+        file_id, number = k.split("-")
+        file, record = self.file(doc, file_id), self.pages[doc["id"]].get(k, {}).get("record", {})
+        turn = record.get("turn", file["turns"].get(str(int(number)), 0))
+        top, bottom = record.get("body", (0, 1))
+        what = (doc["id"], k, turn, top, bottom)
+        if what not in self.sharp:
+            source = self.path(doc) / file["path"]
+            im = small_picture(source, int(number), SHARP, "-scale-to-x") if file["kind"] == "pdf" else photo(source)
+            im = turned(im.crop((0, round(top * im.height), im.width, round(bottom * im.height))), turn)
+            im.thumbnail((SHARP, SHARP * 3))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=90)
+            with self.lock:
+                while len(self.sharp) >= 12:
+                    del self.sharp[next(iter(self.sharp))]
+                self.sharp[what] = out.getvalue()
+        return self.sharp.get(what) or self.view_picture(doc, k)
+
     def thumb(self, doc: dict, file_id: str, number: int, turn: int) -> Path:
         """A small picture of a page of a file, before it is read."""
         file = self.file(doc, file_id)
@@ -370,9 +396,20 @@ def pdf_pages(pdf: Path) -> int:
     return int(count[1])
 
 
-def small_picture(pdf: Path, page: int) -> Image.Image:
-    import io
-    done = poppler("pdftoppm", "-f", page, "-l", page, "-scale-to", THUMB, "-jpeg", "-singlefile", pdf)
+def photo(path: Path) -> Image.Image:
+    """A picture the right way up. A transparent background is paper, not black."""
+    with Image.open(path) as opened:
+        im = ImageOps.exif_transpose(opened)
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
+        return im.convert("RGB")
+
+
+def small_picture(pdf: Path, page: int, size: int = THUMB, how: str = "-scale-to") -> Image.Image:
+    """`how`: "-scale-to" sets the longer side, "-scale-to-x" the width."""
+    other = ["-scale-to-y", -1] if how == "-scale-to-x" else []
+    done = poppler("pdftoppm", "-f", page, "-l", page, how, size, *other, "-jpeg", "-jpegopt", "quality=95", "-singlefile", pdf)
     if done.returncode or not done.stdout:
         raise Refused("damaged")
     return Image.open(io.BytesIO(done.stdout)).convert("RGB")

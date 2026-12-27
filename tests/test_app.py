@@ -182,6 +182,11 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.library.todo(doc), ["f1-0001", "f1-0004", "f1-0005"])
         self.read(doc)
         self.assertEqual(self.library.view(doc)["ready"], 5)
+        size = lambda k: Image.open(io.BytesIO(self.library.view_picture(doc, k))).size
+        self.assertEqual(size("f1-0001"), (2400, 3360))  # sharp on the screen, whatever the model reads
+        self.assertGreater(size("f1-0005")[0], size("f1-0005")[1])  # turned
+        self.library.page(doc, "f1-0004")["record"]["body"] = [0.1, 0.9]  # without header and footer
+        self.assertEqual(size("f1-0004"), (2400, 2688))
         self.assertEqual(self.library.page(doc, "f1-0002")["text"], "က")
 
     def test_browser_requests(self):

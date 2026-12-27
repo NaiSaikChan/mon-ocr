@@ -60,6 +60,10 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
                 doc = self.doc(q["doc"])
                 self.library.page(doc, q["key"])  # only keys that exist become a path
                 self.reply(self.library.picture(doc, q["key"]).read_bytes(), "image/jpeg")
+            elif url.path == "/view":
+                with self.drawing:
+                    data = self.library.view_picture(self.doc(q["doc"]), q["key"])
+                self.reply(data, "image/jpeg")
             elif url.path == "/thumb":
                 with self.drawing:
                     f = self.library.thumb(self.doc(q["doc"]), q["file"], int(q["page"]), int(q.get("turn", 0)))
