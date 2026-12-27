@@ -1,0 +1,272 @@
+"""./mon app: documents, reading in the background with a stand-in for the model, and the exported files."""
+
+import io
+import json
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+import xml.dom.minidom
+import zipfile
+from pathlib import Path
+from unittest import mock
+from urllib.parse import quote, unquote
+
+from PIL import Image, ImageDraw
+
+from monocr import app, blocks, export, read_pdf, reading
+from monocr.library import Library, Refused, chosen
+
+TEXT = "ဂွံဗှ်ကေတ်လိက် (Mon) ဂှ်\nကြဴနူဂှ်\n\nဥဒါန် ၁၂၃။"
+
+
+class FakeReader:
+    """Answers with the same text for every page. The third picture it gets is one that breaks it, if asked."""
+    broken = None
+
+    def __init__(self, cfg, name):
+        self.pace, self.seen = read_pdf.Pace(), []
+
+    def batches(self, images):
+        for at in range(0, len(images), 2):
+            group = images[at:at + 2]
+            if any(im.getpixel((5, 5)) == self.broken for im in group):
+                raise ValueError("broken picture")
+            self.seen += [im.size for im in group]
+            yield at, [{"text": TEXT, "bad": ""} for _ in group]
+
+    def read(self, images):
+        return [a for _, answers in self.batches(images) for a in answers]
+
+    def layout(self, images):
+        return ['[{"label": "Section-Header", "bbox": "100 50 900 100", "count": 35},'
+                ' {"label": "Text", "bbox": "100 120 900 400", "count": 12}]' for _ in images]
+
+
+def picture(color="white", size=(300, 420), kind="PNG") -> bytes:
+    im = Image.new("RGB", size, color)
+    ImageDraw.Draw(im).rectangle((60, 60, 200, 80), fill="black")
+    out = io.BytesIO()
+    im.save(out, kind)
+    return out.getvalue()
+
+
+class AppTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for p in (mock.patch.object(blocks, "FOLDER", self.root / "blocks"), mock.patch("monocr.evaluate.newest_stage", lambda: "final"),
+                  mock.patch.object(reading.shutil, "which", lambda n, which=shutil.which: None if n == "caffeinate" else which(n)),
+                  mock.patch.dict("sys.modules", {"monocr.model": mock.Mock(is_oom=lambda e: "out of memory" in str(e))})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.library = Library(self.root)
+        self.engine = reading.Engine(self.library, {}, FakeReader)
+
+    def add(self, doc, name, data):
+        sent = self.root / "sent"
+        sent.write_bytes(data)
+        return self.library.add_file(doc, name, sent)
+
+    def document(self, *names):
+        doc = self.library.create()
+        for n in names:
+            self.add(doc, n, picture())
+        return doc
+
+    def read(self, doc):
+        self.engine.start_reading(doc)
+        while self.engine.step():
+            pass
+
+    def test_read_correct_and_keep(self):
+        doc = self.document("a.png", "b.png")
+        self.read(doc)
+        self.assertEqual((doc["state"], self.library.todo(doc)), ("done", []))
+        page = self.library.page_view(doc, "f1-0001")
+        self.assertEqual([(b["label"], b["boxes"]) for b in page["blocks"]],
+                         [("Section-Header", [[100, 50, 900, 100]]), ("Text", [[100, 120, 900, 400]])])
+        page["blocks"][1]["text"] = "ပြင်ပြီး"
+        self.library.save(doc, "f1-0001", page["blocks"], True)
+        again = Library(self.root)
+        kept = again.page_view(again.docs[doc["id"]], "f1-0001")
+        self.assertEqual((kept["blocks"][1]["text"], kept["done"], kept["edited"]), ("ပြင်ပြီး", True, True))
+        self.assertEqual(kept["blocks"][1]["boxes"], [[100, 120, 900, 400]])
+        self.library.restore(doc, "f1-0001")
+        self.assertFalse(self.library.page_view(doc, "f1-0001")["edited"])
+
+    def test_a_page_that_cannot_be_read_does_not_stop_the_others(self):
+        doc = self.document("a.png", "b.png")
+        self.add(doc, "c.png", picture("red"))
+        self.add(doc, "d.png", picture())
+        with mock.patch.object(FakeReader, "broken", (255, 0, 0)):
+            self.read(doc)
+        self.assertEqual([p["status"] for p in self.library.view(doc)["list"]], ["read", "read", "failed", "read"])
+        self.read(doc)  # "continue" tries it again
+        self.assertEqual(self.library.view(doc)["list"][2]["status"], "read")
+
+    def test_memory_full_and_pause(self):
+        doc = self.document("a.png", "b.png")
+        with mock.patch.object(FakeReader, "batches", side_effect=RuntimeError("out of memory")):
+            self.read(doc)
+        self.assertEqual((doc["state"], doc["error"]), ("failed", "memory"))
+        real = self.library.store
+        self.engine.start_reading(doc)
+        with mock.patch.object(self.library, "store", side_effect=lambda *a: (real(*a), self.engine.pause(doc))):
+            self.engine.step()
+        self.assertEqual(doc["state"], "paused")
+
+    def test_reading_a_page_again(self):
+        doc = self.document("a.png")
+        self.read(doc)
+        self.library.save(doc, "f1-0001", [{"text": "က", "label": "Text", "boxes": []}], True)
+        self.library.again(doc, "f1-0001", 90, True)
+        with self.assertRaises(Refused):  # not while it waits
+            self.library.save(doc, "f1-0001", [{"text": "ခ"}], False)
+        while self.engine.step():
+            pass
+        page = self.library.page_view(doc, "f1-0001")
+        self.assertEqual((page["edited"], page["done"], page["turn"]), (False, False, 90))
+        wide, high = self.engine.reader.seen[-1]
+        self.assertGreater(wide, high)
+
+    def test_a_deleted_document_does_not_come_back(self):
+        doc = self.document("a.png")
+        self.engine.start_reading(doc)
+        with mock.patch.object(FakeReader, "read", autospec=True), \
+                mock.patch.object(FakeReader, "batches", autospec=True, side_effect=lambda s, i: (self.library.delete(doc), iter([(0, [{"text": "က", "bad": ""}])]))[1]):
+            self.engine.step()
+        self.assertFalse((self.root / doc["id"]).exists())
+
+    def test_find_and_replace(self):
+        doc = self.document("a.png", "b.png")
+        self.read(doc)
+        self.assertEqual([(h["key"], h["count"]) for h in self.library.find(doc, "ဂှ်")], [("f1-0001", 2), ("f2-0001", 2)])
+        self.assertEqual(self.library.replace(doc, "ဂှ်", "ဂျ"), 4)
+        page = self.library.page_view(doc, "f2-0001")
+        self.assertNotIn("ဂှ်", page["blocks"][0]["text"])
+        self.assertEqual(page["blocks"][1]["boxes"], [[100, 120, 900, 400]])
+        self.library.undo_replace(doc)
+        self.assertEqual(len(self.library.find(doc, "ဂှ်")), 2)
+
+    def test_files_are_known_by_their_content(self):
+        doc = self.library.create()
+        for name, data, code in (("a.pdf", b"text", "type"), ("a.png", b"\x89PNG\r\n\x1a\nxx", "damaged"), ("a.gif", picture(kind="GIF"), "type")):
+            with self.assertRaises(Refused) as e:
+                self.add(doc, name, data)
+            self.assertEqual(str(e.exception), code)
+        self.assertEqual(self.add(doc, "photo", picture(kind="JPEG"))["path"], "f1.jpg")
+
+    def test_page_numbers(self):
+        self.assertEqual(chosen("၁-၃, 5", 9), [1, 2, 3, 5])
+        for bad in ("0", "8-12", "3-1", "x"):
+            with self.assertRaises(Refused):
+                chosen(bad, 9)
+
+    @unittest.skipUnless(shutil.which("pdftoppm"), "needs poppler")
+    def test_more_pages_of_a_book_later(self):
+        pages = [Image.open(io.BytesIO(picture())) for _ in range(5)]
+        out = io.BytesIO()
+        pages[0].save(out, "PDF", save_all=True, append_images=pages[1:])
+        doc = self.library.create()
+        file = self.add(doc, "book.pdf", out.getvalue())
+        self.assertEqual((file["pages"], doc["title"]), (5, "book"))
+        self.library.configure(doc, {"files": [{"id": "f1", "chosen": "2-3", "turns": {}}], "margins": False})
+        self.read(doc)
+        self.library.save(doc, "f1-0002", [{"text": "က", "boxes": []}], True)
+        self.library.configure(doc, {"files": [{"id": "f1", "chosen": "", "turns": {"5": 90}}]})
+        self.assertEqual(self.library.todo(doc), ["f1-0001", "f1-0004", "f1-0005"])
+        self.read(doc)
+        self.assertEqual(self.library.view(doc)["ready"], 5)
+        self.assertEqual(self.library.page(doc, "f1-0002")["text"], "က")
+
+    def test_browser_requests(self):
+        self.engine.start()
+        server = app.serve(self.library, self.engine, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def ask(path, body=None, headers={"X-Mon-Feedback": "1"}):
+            data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+            with urllib.request.urlopen(urllib.request.Request(url + path, data, headers)) as r:
+                return r.read(), r.headers
+
+        for path in ("/", "/app.js", "/app.css", "/words.js", "/font/text"):
+            self.assertTrue(ask(path)[0])
+        doc = json.loads(ask("/upload?name=" + quote("မန်.png"), picture())[0])
+        self.assertEqual(doc["title"], "မန်")
+        ask("/start", {"doc": doc["id"]})
+        for _ in range(100):
+            if json.loads(ask(f"/doc?doc={doc['id']}")[0])["state"] == "done":
+                break
+            time.sleep(0.05)
+        self.assertTrue(ask(f"/image?doc={doc['id']}&key=f1-0001")[0].startswith(b"\xff\xd8"))
+        sent = {"doc": doc["id"], "format": "txt", "name": "က/ခ", "keys": ["f1-0001"], "new_pages": False}
+        data, headers = ask("/export", sent)
+        self.assertEqual((data.decode().strip(), unquote(headers["X-File-Name"])), (TEXT, "က ခ.txt"))
+        for path, body, headers, status in [
+                ("/start", {"doc": doc["id"]}, {}, 403), ("/", None, {"Host": "evil.example"}, 403),
+                (f"/image?doc={doc['id']}&key=../document", None, {}, 404), ("/thumb?doc=../x&file=f1&page=1", None, {}, 404),
+                ("/export", {**sent, "keys": []}, {"X-Mon-Feedback": "1"}, 400), ("/nothing", {"doc": doc["id"]}, {"X-Mon-Feedback": "1"}, 404),
+                ("/upload?name=a.txt", b"text", {"X-Mon-Feedback": "1"}, 400)]:
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                ask(path, body, headers)
+            self.assertEqual(e.exception.code, status, path)
+            e.exception.close()
+        self.assertEqual(len(self.library.docs), 1)  # the refused file left no empty document
+
+
+class ExportTest(unittest.TestCase):
+    book = export.Book("မန် <1> & 2", "Saik", [("1", [(True, "ခေါင်း & <b>"), (False, "က\nခ (Mon) ဂှ်")]), ("2", []), ("3", [(False, "ဥဒါန်\x0b →")])])
+
+    def test_word_and_epub_are_whole(self):
+        for kind, text_file in (("docx", "word/document.xml"), ("epub", "OEBPS/text0001.xhtml")):
+            data, _ = export.write(self.book, kind)
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                self.assertIsNone(z.testzip())
+                for n in z.namelist():
+                    if n.endswith((".xml", ".rels", ".xhtml", ".opf", ".ncx")):
+                        xml.dom.minidom.parseString(z.read(n))
+                self.assertIn("ခေါင်း &amp; &lt;b&gt;", z.read(text_file).decode())
+        self.assertEqual(z.infolist()[0].filename, "mimetype")
+        self.assertEqual(z.infolist()[0].compress_type, zipfile.ZIP_STORED)
+
+    def test_the_font_in_word_can_be_restored(self):
+        import uuid
+        key, font = uuid.uuid4(), export.FONT.read_bytes()
+        self.assertNotEqual(export.hidden_font(font, key)[:32], font[:32])
+        self.assertEqual(export.hidden_font(export.hidden_font(font, key), key), font)
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "needs poppler")
+    def test_pdf_gives_the_text_back(self):
+        import subprocess
+        data, missing = export.write(self.book, "pdf")
+        self.assertEqual(missing, "→")
+        done = subprocess.run(["pdftotext", "-", "-"], input=data, capture_output=True)
+        self.assertEqual(done.stderr, b"")
+        text = done.stdout.decode()
+        for part in ("ခေါင်း & <b>", "ခ (Mon) ဂှ်", "ဥဒါန်", "\f"):
+            self.assertIn(part, text)
+
+    def test_long_lines_are_broken_and_nothing_is_lost(self):
+        pdf = export.Pdf(self.book)
+        text = "ပ္ဍဲကြဴနူဂှ်တဳလမၞုံပိုဉ်ကျာ်တြဲ၊ " * 12 + "x" * 200
+        lines = pdf.lines(text, 12, 300)
+        self.assertEqual("".join(lines).replace(" ", ""), text.replace(" ", ""))
+        self.assertLess(max(pdf.width(l, 12) for l in lines), 303)
+        self.assertFalse([l for l in lines if l[0] in "၊။"])
+
+    def test_file_names(self):
+        self.assertEqual(export.file_name(' a/b:"c".pdf ', "pdf"), "a b c.pdf")
+        self.assertEqual(export.file_name("...", "txt"), "mon-ocr.txt")
+        self.assertLessEqual(len(export.file_name("က" * 300, "docx").encode()), 255)
+
+
+if __name__ == "__main__":
+    unittest.main()

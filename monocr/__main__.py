@@ -60,6 +60,9 @@ def run():
     p.add_argument("--report", action="store_true", help="only print what was collected and the most frequent errors")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-open", action="store_true", help="do not open the browser")
+    p = sub.add_parser("app", help="read, correct and export documents in the browser (PDF, PNG, JPEG)")
+    p.add_argument("--port", type=int, default=8770)
+    p.add_argument("--no-open", action="store_true", help="do not open the browser")
     stage(sub.add_parser("merge", help="merge the LoRA adapter into a full model"))
     a = ap.parse_args()
     cfg = config.load()
@@ -107,6 +110,9 @@ def run():
     elif a.cmd == "feedback":
         from . import feedback
         feedback.report() if a.report else feedback.main(a.out, a.port, not a.no_open)
+    elif a.cmd == "app":
+        from . import app
+        app.main(cfg, a.port, not a.no_open)
     elif a.cmd == "merge":
         from . import evaluate
         evaluate.merge(cfg, a.stage)

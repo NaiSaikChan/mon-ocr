@@ -23,3 +23,5 @@ input/pages/test/*
 !input/fonts/mm3anonta_1_Update_2013.ttf
 !input/pages/README.md
 !input/pages/train/page00[13469].*
+# Documents of ./mon app
+library/

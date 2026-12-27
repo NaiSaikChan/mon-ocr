@@ -58,6 +58,30 @@ print(ocr.read("line1.png"))        # one line or one paragraph
 
 For good results, use one page per image, keep the text level, and leave a small margin.
 
+## Use it in the browser
+
+`./mon app` does the whole job in one window: add a PDF or pictures, choose the pages, read them, correct the text next to the original, and save it as Word, PDF, EPUB or plain text. It is made for people who do not use the command line. The screen is in Burmese and English.
+
+```bash
+git clone https://github.com/NaiSaikChan/mon-ocr.git
+cd mon-ocr
+bash setup.sh      # once, on a Mac with Apple Silicon
+./mon app          # opens the browser; press Ctrl-C in the Terminal to stop
+```
+
+1. **Add files.** Choose or drop PDF, PNG and JPEG files. Several files become one document.
+2. **Choose pages.** All pages of a PDF, or some of them: click the small pictures or write `1-10, 15`. Turn pages that lie sideways. You can add more pages later without losing the ones that are done.
+3. **Check and correct.** The first pages are ready while the rest is still being read. A paragraph and its place in the picture are marked in the same color. Everything is saved while you type, and can be undone. *Find and replace* corrects a mistake on all pages at once. Pages where text may be missing or repeated are marked.
+4. **Export.** Choose the file type, the name and the pages. Word, PDF and EPUB files contain the font Pyidaungsu, so they look right on computers without a Mon font. Text can be searched in and copied from the PDF.
+
+- **Expect 15 to 35 seconds a page** on an M4. You can pause, close the browser, or stop the program: it continues where it was.
+- **Your files stay on your computer**, in `library/`. Git ignores this folder. Delete a document on the first screen to remove it.
+- **Only text is exported.** Photos, tables and columns of the original are not.
+- **Without a model of your own** in `runs/`, it uses the published one and downloads it the first time (1.4 GB).
+- **Not for training:** corrections made here stay in the document. To collect training pages, use [`./mon feedback`](#6-correct-mistakes-and-train-on-them).
+
+To translate the screen into another language, copy one block in [`monocr/web/words.js`](monocr/web/words.js).
+
 ## Train your own model
 
 ### 1. Install
@@ -156,6 +180,7 @@ Before you train on your own pages, check that each text file matches its pictur
 ### 5. Use your model
 
 ```bash
+./mon app                 # everything in the browser, see above
 ./mon page page1.png      # read whole pages into output/*.txt
 ./mon pdf book.pdf        # read a book into output/books/
 ./mon ocr image.png       # read a line or a paragraph
@@ -231,11 +256,12 @@ You cannot reproduce the published model exactly from this repository. It was al
 mon_ocr.py       standalone reader for the trained model
 mon, setup.sh    command entry point and Mac installer
 config.toml      settings
-monocr/          text rules, image rendering, training, evaluation, books, feedback
+monocr/          text rules, image rendering, training, evaluation, books, feedback, browser app
 docs/            how the code is organized: architecture.md
 scripts/         downloads of training text and fonts
 tests/           unit tests: .venv/bin/python -m unittest
 input/           your text, fonts, real images, pages and corrections
+library/         your documents in ./mon app
 work/, runs/     created files: images and reports, trained models
 ```
 

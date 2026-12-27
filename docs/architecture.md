@@ -2,7 +2,7 @@
 
 [မြန်မာဘာသာ](architecture.my.md)
 
-Mon OCR is one command-line program. It draws Mon text as images, trains Surya OCR 2.5 on them, and reads images with the result. There is no database, and the only server is the small one that shows `./mon feedback` in your own browser. The parts pass data to each other as files in folders, so each step can run on its own and run again.
+Mon OCR is one command-line program. It draws Mon text as images, trains Surya OCR 2.5 on them, and reads images with the result. There is no database, and the only servers are the small ones that show `./mon app` and `./mon feedback` in your own browser. The parts pass data to each other as files in folders, so each step can run on its own and run again.
 
 ## Overview
 
@@ -21,9 +21,13 @@ flowchart TB
     subgraph fix["4. Correct"]
         feedback["blocks.py<br>feedback.py<br>feedback.html"]
     end
+    subgraph whole["For users"]
+        appbox["app.py, web/<br>library.py, reading.py<br>export.py"]
+    end
     shared["Shared: model.py, data.py, kernel.py, text.py, language.py, config.py, config.toml"]
     base["Surya OCR 2.5 + Mon LoRA adapter"]
-    cli --> make & train & use & fix
+    cli --> make & train & use & fix & whole
+    whole -- "reads with read_pdf.py" --> use
     make -- "work/images" --> train
     train -- "runs/STAGE/best" --> use
     use -- "output" --> fix
@@ -46,6 +50,10 @@ flowchart TB
 | `margins.py` | Finds headers, footers and page numbers in the pictures of the pages | `./mon pdf` |
 | `blocks.py` | Finds where each paragraph is on a page | `./mon blocks` |
 | `feedback.py`, `feedback.html` | Show each page next to what was read, and keep the corrections | `./mon feedback` |
+| `app.py`, `web/` | The server and the screens for users: add files, choose pages, correct, export | `./mon app` |
+| `library.py` | Keeps the documents of the app: files, chosen pages, texts | `./mon app` |
+| `reading.py` | Reads the documents in the background, with the code of `read_pdf.py` | `./mon app` |
+| `export.py` | Writes plain text, Word, EPUB and PDF | `./mon app` |
 | `status.py`, `doctor.py` | Show what is done; check the machine | `./mon status`, `doctor` |
 | `text.py` | Mon spelling rules and syllable breaks | shared |
 | `language.py`, `syllables.json` | Tells Mon from Burmese words, and gives Burmese words their own letters | shared |
@@ -64,6 +72,7 @@ flowchart TB
 | `work/` | Images and reports. They can be made again | No |
 | `runs/` | Trained adapters | No |
 | `output/` | Text that was read from pages | No |
+| `library/` | Documents of `./mon app`: files, page pictures, texts | No |
 | `tests/` | Tests of the text rules, the kernel, batching, pages and feedback | Yes |
 
 ## Training
@@ -134,6 +143,28 @@ Each corrected page is three files with the same name:
 5. Drafts are never used. A page becomes training or test material when a person marks it as correct.
 6. Before training, the text is compared with all test material, in pieces of 12 letters. If half of a test text is found in a page, the page is left out. This also works when the two are different scans.
 7. The browser page answers only to this computer, and other websites cannot send it anything.
+
+## The app
+
+```mermaid
+flowchart LR
+    files["PDF, PNG, JPEG"] --> library["library.py<br>library/ID/"]
+    library -- "pages without text" --> reading["reading.py<br>one background thread"]
+    reading -- "text, then boxes" --> library
+    library <--> screen["app.py + web/<br>choose, correct"]
+    library --> export["export.py<br>.txt .docx .epub .pdf"]
+```
+
+1. A page is known by its file and its number (`f1-0003`). Choosing other pages later changes only which ones are shown, so finished work is never lost.
+2. There is no queue. The background thread looks in the library for the next page without text. This makes pausing, continuing, adding pages and reading one page again the same thing.
+3. Pages of a PDF go through the same steps as in `./mon pdf`: headers are cut off, and pages with a loop or an odd length are read again. Pictures and turned pages are read whole.
+4. If a group of pages fails, its pages are tried one by one, so a damaged page does not stop a book. Only a full memory stops the reading.
+5. When all text is ready, the model finds the boxes of the paragraphs. They are added to the screen without touching what was typed meanwhile.
+6. The text is kept as the user types it. The spelling rules were already applied when it was read.
+7. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work.
+8. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
+
+`library/` is separate from `output/` and `input/feedback/` on purpose: documents of users are never training material.
 
 ## Design choices
 

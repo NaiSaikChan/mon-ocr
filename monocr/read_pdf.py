@@ -163,6 +163,15 @@ class Reader:
                        for a in answers]
             at += len(group)
 
+    def layout(self, images: list[Image.Image]) -> list[str]:
+        """Where the blocks of each page are, as the model writes it (see blocks.parse)."""
+        from .blocks import MAX_TOKENS
+        from .model import free_memory, generate
+        from .render_page import LAYOUT_PROMPT
+        answers = generate(self.model, self.processor, images, [LAYOUT_PROMPT] * len(images), MAX_TOKENS, True)
+        free_memory(self.model.device.type)
+        return [a["out"] for a in answers]
+
     def read(self, images: list[Image.Image]) -> list[dict]:
         return [a for _, answers in self.batches(images) for a in answers]
 
@@ -358,8 +367,11 @@ class Job:
                          "record": {"status": "read", "model": self.name, "body": [round(v, 4) for v in cuts[n]],
                                     "inside": count_inside(self.pdf, n, dpi, (0, top, im.width, bottom)),
                                     **({"correction": entry["updated"]} if entry else {})}})  # of another picture
-        if not jobs:
-            return
+        if jobs:
+            self.read(jobs)
+
+    def read(self, jobs: list[dict]):
+        """Read prepared pictures: {"page", "image", "record"}."""
         if self.reader is None:
             self.reader = Reader(self.cfg, self.name)
             self.start = time.time()
@@ -372,11 +384,20 @@ class Job:
                 job["record"] |= {"read": letters(a["text"]), "bad": a["bad"]}
                 self.save(job["page"], a["text"], job["record"], job["image"])
             self.done += len(answers)
-            left = (time.time() - self.start) / self.done * (self.total - self.done) / 60
-            numbers = ", ".join(str(j["page"]) for j in jobs[at:at + len(answers)])
-            print(f"  {self.done}/{self.total}  pages {numbers}: about {left:.0f} min left, "
-                  f"{self.reader.pace.size} pages at once", flush=True)
+            self.progress([j["page"] for j in jobs[at:at + len(answers)]])
         self.second_look(jobs)
+
+    def progress(self, pages: list):
+        """Called after each batch."""
+        left = (time.time() - self.start) / self.done * (self.total - self.done) / 60
+        print(f"  {self.done}/{self.total}  pages {', '.join(map(str, pages))}: about {left:.0f} min left, "
+              f"{self.reader.pace.size} pages at once", flush=True)
+
+    def keep_first(self, page: int):
+        """Keep the first reading of a page that a better one replaces."""
+        (self.folder / "first_read").mkdir(exist_ok=True)
+        txt = self.folder / f"page{page:04d}.txt"
+        shutil.copyfile(txt, self.folder / "first_read" / txt.name)
 
     def second_look(self, jobs: list[dict]):
         """Read pages that repeat, or whose length is odd, in two halves. Reading the whole page again gives the same.
@@ -400,9 +421,7 @@ class Job:
             old = j["record"]
             better = not new["bad"] if old["bad"] else not new["bad"] and distance(new, usual) < distance(old, usual)
             if better:
-                (self.folder / "first_read").mkdir(exist_ok=True)
-                txt = self.folder / f"page{j['page']:04d}.txt"
-                shutil.copyfile(txt, self.folder / "first_read" / txt.name)
+                self.keep_first(j["page"])
                 self.save(j["page"], text, new)
 
     def finish(self, wanted: list[int]):

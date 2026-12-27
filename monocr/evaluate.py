@@ -18,6 +18,7 @@ from .config import IMAGES, INPUT, REPORTS, RUNS, STAGES, rel, runtime, write_js
 from .text import BLOCK_PROMPT, normalize, tidy, to_block_target
 
 _TAG = re.compile(r"<[^>]+>")
+PUBLISHED = "saikchan/surya-mon-ocr"
 PAGE_TOKENS = 4600  # longest output for a whole page
 
 
@@ -100,8 +101,10 @@ def load(cfg: dict, name: str, fast: bool = False):
     fast, with the same number of errors on the test pages."""
     from .model import add_lora, best_adapter, load_base, load_processor, pick_device
     device = pick_device()
-    rt = runtime(cfg, "line" if name == "base" else name)
-    adapter = None if name == "base" else best_adapter(name)
+    if name == "published":  # the merged model from Hugging Face, for a computer without `runs/`
+        cfg = {**cfg, "model": {**cfg["model"], "base": PUBLISHED, "revision": "main"}}
+    rt = runtime(cfg, "line" if name in ("base", "published") else name)
+    adapter = None if name in ("base", "published") else best_adapter(name)
     if fast:
         rt = {**rt, "dtype": "bfloat16"}
     model = load_base(cfg, rt, device)
