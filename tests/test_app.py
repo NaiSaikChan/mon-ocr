@@ -262,6 +262,14 @@ class ExportTest(unittest.TestCase):
         self.assertLess(max(pdf.width(l, 12) for l in lines), 303)
         self.assertFalse([l for l in lines if l[0] in "၊။"])
 
+    def test_letters_are_stacked_after_english_words(self):
+        pdf = export.Pdf(self.book)
+        glyphs = lambda t: [g for face, part in pdf.runs(t) for g, *_ in face.shape(part)]
+        mon = "တ္ၚဲဒှ်ကျာ် ဗီုသ္ပဝတ်ကၠေံ"
+        for before in ("BUDDHA ", "3.HINDUISM ", "1. (", "“"):
+            self.assertEqual(glyphs(before + mon), glyphs(before) + glyphs(mon), before)
+        self.assertEqual(glyphs(mon + " Buddha"), glyphs(mon + " ") + glyphs("Buddha"))
+
     def test_file_names(self):
         self.assertEqual(export.file_name(' a/b:"c".pdf ', "pdf"), "a b c.pdf")
         self.assertEqual(export.file_name("...", "txt"), "mon-ocr.txt")

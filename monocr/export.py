@@ -90,10 +90,10 @@ def to_docx(book: Book) -> bytes:
                 'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>')
     styles = (f'{XML}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts{fonts}/><w:sz w:val="24"/><w:szCs w:val="24"/>'
               '<w:lang w:val="en-US" w:bidi="my-MM"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" '
-              'w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+              'w:line="460" w:lineRule="atLeast"/></w:pPr></w:pPrDefault></w:docDefaults>'
               '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
               '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>'
-              '<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="140"/>'
+              '<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="140" w:line="620" w:lineRule="atLeast"/>'
               '<w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>')
     footer = (f'{XML}<w:ftr {W}><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r>'
               '<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
@@ -238,6 +238,8 @@ class Face:
         buffer = self.hb.Buffer()
         buffer.add_str(text)
         buffer.guess_segment_properties()
+        if any("\u1000" <= c <= "\u109f" for c in text):
+            buffer.script = "Mymr"
         self.hb.shape(self.font, buffer)
         starts = sorted({i.cluster for i in buffer.glyph_infos}) + [len(text)]
         for i in buffer.glyph_infos:
@@ -255,16 +257,20 @@ class Pdf:
         self.y = 0.0
 
     def runs(self, text: str) -> list[tuple[Face, str]]:
+        """Pieces with one font and one script each: HarfBuzz stacks letters only when it is told that they are Myanmar."""
         out = []
+        script = None
         for c in text:
+            mine = "Mymr" if "\u1000" <= c <= "\u109f" else "Latn" if c.isalpha() else script
             face = next((f for f in self.faces if ord(c) in f.letters), None)
             if face is None:
                 self.missing.add(c)
                 face, c = self.faces[0], "?"
-            if out and out[-1][0] is face:
+            if out and out[-1][0] is face and script in (mine, None):
                 out[-1][1] += c
             else:
                 out.append([face, c])
+            script = mine
         return out
 
     def width(self, text: str, size: float) -> float:
