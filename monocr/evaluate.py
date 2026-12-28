@@ -91,6 +91,17 @@ def bare(s: str) -> str:
     return "".join(tidy(plain(s)).translate(_SAME).split())
 
 
+def read_pages(model, processor, recs: list[dict]) -> list[str]:
+    from .data import load_image
+    from .read_page import read_whole
+    preds = []
+    for r in recs:
+        out, bad = read_whole(model, processor, load_image(r["image_path"], r["up"]))
+        preds.append(out)
+        print(f"  {len(preds)}/{len(recs)}  {r['id']}{': ' + bad if bad else ''}", flush=True)
+    return preds
+
+
 def newest_stage() -> str:
     done = [s for s in STAGES if (RUNS / s / "best").exists()]
     return done[-1] if done else "base"
@@ -177,7 +188,10 @@ def main(cfg: dict, data: str, name: str | None, limit: int):
     tokens = PAGE_TOKENS if whole else 256 if data == "line" else cfg["paragraph"]["train"]["max_new_tokens"]
     batch = 1 if whole else rt["batch"] if data == name or name == "base" and data == "line" else max(1, rt["batch"] // 4)
     print(f"{data} test: {len(recs)} images, model = {name}")
-    preds = read_images(model, processor, recs, batch, tokens, progress=True)
+    if data in ("pages", "feedback"):  # as `./mon page` reads them
+        preds = read_pages(model, processor, recs)
+    else:
+        preds = read_images(model, processor, recs, batch, tokens, progress=True)
     m, conf = score(preds, recs), confusions(preds, recs)
     print(f"CER {m['cer']:.2%}   WER {m['wer']:.2%}   exact {m['exact']:.0%}")
     if whole:

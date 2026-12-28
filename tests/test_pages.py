@@ -1,8 +1,12 @@
 import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image
 
 from monocr.data import plan_batches
 from monocr.evaluate import bare
-from monocr.read_page import to_text
+from monocr.read_page import read_whole, to_text
 from monocr.render_page import page_target, up_factor
 
 
@@ -26,6 +30,20 @@ class PageTest(unittest.TestCase):
         from mon_ocr import plain_page
         for t in ("<p>မၚ်းသည်(verb)ဂှ်<br>ဗီုရုပ်PHOTOဒး</p><p>ဍုၚ်မန် ၁(က)။</p>", "<p>ကဲာB2ဂှ်</p>"):
             self.assertEqual(plain_page(t), to_text(t))
+
+    def test_a_page_that_repeats_is_read_again_in_two_halves(self):
+        page = np.full((1000, 800), 255, np.uint8)
+        page[100:300, 100:700] = page[600:900, 100:700] = 0
+        page = Image.fromarray(page).convert("RGB")
+        whole = {"out": "<p>က က က</p>", "loop": True, "cut": False}
+        good = [{"out": f"<p>{t}</p>", "loop": False, "cut": False} for t in "ကခ"]
+        with mock.patch("monocr.model.generate", side_effect=[[whole], [good[0]], [good[1]]]) as generate:
+            self.assertEqual(read_whole(None, None, page), ("<p>က</p>\n<p>ခ</p>", ""))
+            self.assertLess(generate.call_args.args[2][0].height, page.height)
+        with mock.patch("monocr.model.generate", side_effect=[[whole], [good[0]], [whole]]):
+            self.assertEqual(read_whole(None, None, page), (whole["out"], "repeats itself"))
+        with mock.patch("monocr.model.generate", side_effect=[[good[0]]]):
+            self.assertEqual(read_whole(None, None, page), ("<p>က</p>", ""))
 
     def test_token_budget(self):
         recs = [{"tokens": 100 + (i * 37) % 900, "i": i} for i in range(503)]

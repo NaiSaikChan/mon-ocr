@@ -100,7 +100,8 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 2. It enlarges a small image to about 2 million pixels.
 3. The model reads the whole page at once and decides the order of the columns itself.
 4. The output becomes plain text and goes through the rules in `text.py`.
-5. The text is saved in `output/`. If the output reached the length limit, the command prints a warning.
+5. If the answer repeats itself or never ends, the page is read again in two halves, as in a book. `./mon eval pages` and `./mon eval feedback` read the same way (`read_whole`).
+6. The text is saved in `output/`. If the halves did not help, the command prints a warning.
 
 ## Reading a book
 

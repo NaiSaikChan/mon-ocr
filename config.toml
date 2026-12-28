@@ -93,8 +93,8 @@ copies = 20               # altered copies of each real page
 feedback = 1300           # altered copies of all pages from `./mon feedback` together, at most `copies` of each
 extra = {line = 16000, paragraph = 2000}
 small_share = 0.35        # images that are shown smaller, so that reading also works at a lower resolution
-real_lines = ""           # crops of input/real/ to train on, by number: "55-100". `./mon eval real` leaves them out
-real_lines_left_out = ""  # crops inside that range that stay out of training
+real_lines = "55-100"     # crops of input/real/ to train on, by number: "55-100". `./mon eval real` leaves them out
+real_lines_left_out = "60 62 67 68 75-78 84 86 87 94 95 98 99"  # crops inside that range that stay out of training
 real_line_copies = 40
 keep_lines = ["page004"]          # real pages where each typed line is a printed line
 text_at_top_edge = ["page006"]    # real pages that must not be cropped at the top

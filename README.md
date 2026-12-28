@@ -8,16 +8,22 @@ It reads **whole pages**, including pages with two or three columns, and cropped
 
 ## Results
 
-Character accuracy (100% − character error rate) of the current model, version 3, without counting spaces:
+Character accuracy (100% − character error rate) without counting spaces. The model on Hugging Face is version 3. Version 4 was made in December 2026 and is not published yet:
 
-| Test images | Version 2 | Version 3 |
-|---|---|---|
-| 4 whole real pages (4,936 characters) | 39.6% | **99.0%** |
-| 24 crops from real printed material (1,233 characters) | 98.1% | **98.5%** |
+| Test images | Version 2 | Version 3 | Version 4 |
+|---|---|---|---|
+| 4 whole real pages (4,936 characters) | 39.6% | 99.0% | **99.0%** |
+| 24 crops from real printed material (1,233 characters) | 98.1% | 98.5% | **98.6%** |
+| 10 newer crops with bold, decorative or worn print (266 characters) | – | 96.2% | **98.5%** |
+| 16 corrected book pages (about 21,500 characters) | – | **98.4%** | 97.5% |
 
-None of these test images were used in training. Both sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. Curly and straight quotes, and long and short dashes, count as equal.
+None of these test images were used in training. The sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. The first three rows also helped to choose between several trained versions. Curly and straight quotes, and long and short dashes, count as equal.
 
-Known weak points: bold or decorative headings, faded print, look-alike letters (such as `ဝ်` and `ၚ်`), tables (they come back as plain text), and, rarely, text that repeats in a loop.
+The last row needs a word. Those pages were corrected in `./mon feedback`, starting from what version 3 had read, so its mistakes that nobody noticed count as correct. Most of the difference comes from three pages: rows of dots that lead to a page number, a table that version 4 reads in another order, and a page that prints the same sound many times. In the pages we compared with the print, version 4 made fewer mistakes in dictionary headwords and Burmese words.
+
+Version 4 was trained on crops of bold and decorative print, on corrected book pages, and on new computer-made pages (contents lists, dictionaries, ruled tables). It was then blended with version 3, which kept the reading order of whole pages.
+
+Known weak points: faded print and old scans where the other side shines through, look-alike letters (such as `ဝ်` and `ၚ်`), `င` instead of `ၚ` in some Mon words of a dictionary with Burmese, dots inside numbers such as 1.5.7, tables (they come back as plain text), and, rarely, text that repeats in a loop.
 
 ## Requirements
 
@@ -176,13 +182,13 @@ This needs a trained `paragraph` model and a GPU with about 40 GB. First downloa
 
 For the published model, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. If memory runs out, lower `batch_tokens` in `config.toml`.
 
-Before you train on your own pages, check that each text file matches its picture. Text that differs from the picture teaches the model mistakes.
+Before you train on your own pages, check that each text file matches its picture. Text that differs from the picture teaches the model mistakes: 14 pages of one dictionary, with `ရှ။` where the print has `ရှု။`, were enough to make a trial version write it wrong on other pages.
 
 ### 5. Use your model
 
 ```bash
 ./mon app                 # everything in the browser, see above
-./mon page page1.png      # read whole pages into output/*.txt
+./mon page page1.png      # read whole pages into output/*.txt; a page that repeats in a loop is read again in halves
 ./mon pdf book.pdf        # read a book into output/books/
 ./mon ocr image.png       # read a line or a paragraph
 ./mon merge final         # write a full model to runs/final/merged

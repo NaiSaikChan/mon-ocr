@@ -20,16 +20,35 @@ def to_text(out: str) -> str:
     return clean_text(html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|div|tr)>", "\n\n", out))))
 
 
+def read_whole(model, processor, image: Image.Image) -> tuple[str, str]:
+    """(answer as HTML, "" or what is wrong with it). A page that repeats itself or never ends is read again in two
+    halves, as `./mon pdf` does. Reading the whole page again would give the same."""
+    from .model import generate
+    from .read_pdf import halves, without_show_through
+
+    def read(im):
+        a = generate(model, processor, [im], [BLOCK_PROMPT], PAGE_TOKENS, True)[0]
+        return a["out"], "repeats itself" if a["loop"] else "is too long" if a["cut"] else ""
+
+    out, bad = read(image)
+    if bad:
+        parts = halves(without_show_through(image))
+        answers = [read(p) for p in parts] if len(parts) > 1 else []
+        if answers and not any(wrong for _, wrong in answers):
+            return "\n".join(text for text, _ in answers), ""
+    return out, bad
+
+
 def main(cfg: dict, images: list[str], out_dir: str, name: str | None):
+    from .data import load_image
     from .feedback import note_source
-    from .model import read_images
     recs = []
     for p in images:
         try:
             with Image.open(p) as im:
                 im.verify()
             with Image.open(p) as im:
-                recs.append({"image_path": p, "prompt": BLOCK_PROMPT, "up": up_factor(*im.size)})
+                recs.append({"image_path": p, "up": up_factor(*im.size)})
         except Exception as e:
             sys.exit(f"❌ {p}: cannot open the image ({e})")
     name = name or newest_stage()
@@ -39,11 +58,11 @@ def main(cfg: dict, images: list[str], out_dir: str, name: str | None):
     out.mkdir(parents=True, exist_ok=True)
     model, processor, _ = load(cfg, name)
     for rec in recs:  # one at a time, so that each page is saved as soon as it is read
-        raw = read_images(model, processor, [rec], 1, PAGE_TOKENS)[0]
+        raw, bad = read_whole(model, processor, load_image(rec["image_path"], rec["up"]))
         text = to_text(raw)
         dst = out / f"{Path(rec['image_path']).stem}.txt"
         dst.write_text(text + "\n", encoding="utf-8")
         note_source(dst, rec["image_path"], name)
         print(f"── {rec['image_path']}  →  {dst}\n{text}\n", flush=True)
-        if len(processor.tokenizer(raw)["input_ids"]) >= PAGE_TOKENS - 5:
-            print("⚠️  Stopped at the length limit: the text may be cut off or repeated, so check this page\n")
+        if bad:
+            print(f"⚠️  The text {bad}: check this page\n")
