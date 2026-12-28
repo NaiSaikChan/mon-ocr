@@ -58,6 +58,35 @@ class Pages(unittest.TestCase):
         self.assertGreaterEqual(len(t), 290)
         self.assertEqual(re.sub("[။၊ပ ]|" + "|".join(pool), "", t), "")
 
+    def test_unusual_pages(self):
+        from fontTools.ttLib import TTFont
+        font = {"path": str(FONT), "family": "x", "cmap": set(TTFont(str(FONT), lazy=True).getBestCmap())}
+        lines = ["ကောန်ဍုၚ် ဂမၠိုၚ် ဟီုလဴ မံၚ်ရ", "သၟိၚ်ဂိတု ကျောဝ် ဗဵုမံၚ် မၞး", "လိက်မန် ပ္ဍဲဘာ ဂှ်ရ"]
+        setup = dict(fonts=[font], latin=[str(FONT)], lines=lines, en=["one two three four five"], my=["က ခ"],
+                     syllables=["က"], random_share=0, cfg={"unusual_share": 1.0})
+        kinds = set()
+        with mock.patch.dict(render_page.G, setup, clear=True):
+            for seed in range(40):
+                p = render_page.Page(random.Random(seed), seed).build()
+                kinds.add(p.kind)
+                text = "\n".join(b["text"] for b in p.blocks if b["text"])
+                if p.kind == "contents":  # a leader of any length is written as five signs
+                    self.assertFalse(re.search(r"-{6}|\.{6}|(->){6}", text))
+                if p.kind == "photo":  # lettering inside a photo is not text of the page
+                    self.assertTrue(any(b["label"] == "Image" for b in p.blocks))
+                    render_page.paper(p, random.Random(seed))
+        self.assertEqual(kinds, {"contents", "halves", "photo"})
+
+    def test_dictionary_entries_that_point_to_another(self):
+        setup = dict(lines=["ကောန်ဍုၚ် ဂမၠိုၚ် ဟီုလဴ မံၚ်ရ"], en=["one two three"], my=["က ခ ဂ"], random_share=0, cfg={})
+        style, found = {"en": 0, "my": 1, "dictionary": True}, 0
+        with mock.patch.dict(render_page.G, setup, clear=True):
+            for seed in range(60):
+                text = render_page.paragraph(random.Random(seed), 60, style)
+                self.assertNotRegex(text, "‘’|ရှ။")
+                found += "’ ရှု။" in text
+        self.assertGreater(found, 5)
+
     def test_crops_named_for_training(self):
         self.assertEqual(render_page.listed("55-57 000060"), {55, 56, 57, 60})
         recs = [{"id": i, "image_path": f"/x/{i}.png", "target": "t"} for i in ("000055", "000056", "photo")]

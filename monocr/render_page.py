@@ -186,6 +186,10 @@ def paragraph(rng, target, style):
             e = english(rng, 1, 4)
             w[k] += rng.choice([f"({e})", f" {e} ", f" ({e}) ", f" {e} "])
         elif r < style["en"] + style["my"]:
+            if style.get("dictionary") and rng.random() < .3:  # an entry that only points to another one
+                word = rng.choice(w).strip("၊။()“”‘’= ") or "ဘာ"
+                w[k] += f" ({rng.choice(['န', 'ကြိ', 'နဝိ', 'ကြိဝိ'])}) ‘{word}’ ရှု။"
+                continue
             size = (5, 40) if style.get("dictionary") else (2, 8)
             w[k] += rng.choice(["({})", " ({}) ", " = “{}” "][:3 if style.get("dictionary") else 2]).format(burmese(rng, *size))
         elif r < style["en"] + style["my"] + .18:
@@ -222,6 +226,7 @@ class Page:
         self.gap = rng.uniform(.0, .9)
         self.blocks = []
         self.pics = []
+        self.signs = []  # lettering inside a photo, which is not text of the page
         self.style = {"en": rng.choice([0, 0, .1, .3]), "my": rng.choice([0, 0, 0, .2])}
         share = G["cfg"].get("repeat_share", 0)
         if share and rng.random() < share: self.style = {"en": 0, "my": 0, "phrases": phrases(rng)}
@@ -394,8 +399,98 @@ class Page:
     def picture(self, box):
         self.pics.append(box); self.add("Image", None, box)
 
+    def sign(self, box):
+        """A banner with a few lines of lettering inside a photo. It gets no label."""
+        r = self.rng; x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0; f = self.face(r.uniform(.9, 1.6)); y = y0 + h * r.uniform(.05, .25)
+        for _ in range(r.randint(1, 5)):
+            t = f.known(words(r, r.randint(1, 4))).strip("၊။ ")
+            if y + f.h > y1 - 4: break
+            if t and f.width(t) < w * .8: self.signs.append((x0 + (w - f.width(t)) / 2, y, t, f, box))
+            y += self.lh(f)
+
+    def contents(self, x, y, w, bottom):
+        """A list of contents: title, leader, page number. A leader of any length is written as five signs."""
+        r = self.rng; f = self.face(); lh = int(self.lh(f) * r.uniform(1, 1.35)); mark = r.choice(["-", "-", ".", ".", "->"])
+        mon = r.random() < .5; n = r.randint(1, 60); two = r.random() < .4; wide = 0; out = []; y0 = y
+        def leader(m, a, b):
+            if m == "->":
+                q = f.px * r.uniform(.7, 1); c = y + f.h * .55; k = a + q * .2
+                while k + q * .8 < b:
+                    self.d.line([(k, c), (k + q * .75, c)], fill=255, width=2)
+                    self.d.polygon([(k + q * .8, c), (k + q * .5, c - q * .2), (k + q * .5, c + q * .2)], fill=255); k += q
+            else:
+                step = f.width(m * 20) / 20
+                f.draw(self.d, a, y, m * max(5, int((b - a) / step)), 255)
+        def flush():
+            nonlocal out, y0, wide
+            if out: self.add("Table-Of-Contents", "\n".join(out), (x, y0, wide, y - lh + f.h))
+            out, wide = [], 0
+        while y + f.h < bottom:
+            unit = r.random() < .12; pad = 0 if unit else f.px * 2; num = to_my(n) if mon else str(n)
+            for lang in (["en", "mon"] if two else [r.choice(["mon", "mon", "en"])]):
+                t = f.known(english(r, 1, 5) if lang == "en" else words(r, r.randint(1, 5))).strip("၊။ -.")
+                end = x + w - f.width(num)
+                while f.width(t) > (w - pad) * .7 and " " in t: t = t.rsplit(" ", 1)[0]
+                if not t or f.width(t) > (w - pad) * .75 or y + f.h > bottom: continue
+                m = "->" if unit and r.random() < .5 else mark; gap = r.choice(["", " "]); a = x + pad + f.width(t) + f.px * (.4 if gap else .1)
+                if not out: y0 = y
+                f.draw(self.d, x + pad, y, t, 255); leader(m, a, end - f.px * .15); f.draw(self.d, end, y, num, 255)
+                out.append(f"{t}{gap}{m * 5}{num}"); wide = x + w; y += lh
+            n += r.randint(0, 6)
+        flush()
+        return y
+
+    def halves(self, x, y, w, bottom):
+        """Verses whose lines are printed in two halves far apart: each line is read across."""
+        r = self.rng; f = self.face(); lh = self.lh(f); a, b = x + w * r.uniform(0, .18), x + w * r.uniform(.5, .62)
+        for _ in range(r.randint(1, 5)):
+            out, y0, right = [], y, x
+            for _ in range(r.choice([2, 4, 4, 4, 5, 6])):
+                if y + f.h > bottom: break
+                p, q = (f.known(words(r, r.randint(1, 4))).strip("၊။ ") for _ in range(2))
+                while f.width(p) > (b - a) * .85 and " " in p: p = p.rsplit(" ", 1)[0]
+                while f.width(q) > (x + w - b) and " " in q: q = q.rsplit(" ", 1)[0]
+                if not p or not q or f.width(p) > (b - a) * .92 or f.width(q) > x + w - b: continue
+                q += r.choice(["", "", "။"]) if f.width(q + "။") <= x + w - b else ""
+                f.draw(self.d, a, y, p, 255); f.draw(self.d, b, y, q, 255)
+                out.append(f"{p} {q}"); right = max(right, b + f.width(q)); y += lh
+            if out: self.add("Text", "\n".join(out), (a, y0, right, y - lh + f.h))
+            y += int(lh * r.uniform(.6, 1.2))
+        return y
+
+    def unusual(self):
+        """Pages on which it is easy to lose one's place: contents, verse in halves, a photo over some of the columns."""
+        r = self.rng; self.kind = kind = r.choices(["contents", "halves", "photo"], [.3, .3, .4])[0]
+        ncol = r.choice([2, 3, 3]) if kind == "photo" else 1
+        colw = self.px * (r.uniform(13, 21) if ncol > 1 else r.uniform(22, 36)); gut = int(self.px * r.uniform(.8, 2)); m = int(self.px * r.uniform(1, 4))
+        W = int(colw * ncol + gut * (ncol - 1) + 2 * m); H = int(W * (r.uniform(.8, 1.4) if ncol > 1 else r.uniform(1.1, 1.5)))
+        self.canvas(W, H); w, y, bot = W - 2 * m, m, H - m
+        if kind == "photo":
+            if r.random() < .85: y = self.heading(m, y, w, bot, r.uniform(1.2, 2.2), n=r.randint(2, 6))
+            span = r.randint(1, ncol - 1); c = r.choice([0, 0, ncol - span]); ph = int((bot - y) * r.uniform(.25, .55)); tops = [int(y)] * ncol
+            x0 = int(m + c * (colw + gut)); box = (x0, int(y), int(x0 + span * colw + (span - 1) * gut), int(y) + ph); self.picture(box)
+            if r.random() < .6: self.sign(box)
+            for q in range(c, c + span): tops[q] += ph + self.px
+            last = r.random() < .5
+            for q in range(ncol):
+                b = bot if q < ncol - 1 or last else tops[q] + (bot - tops[q]) * r.uniform(.4, 1)
+                self.flow(int(m + q * (colw + gut)), tops[q], int(colw), b, dense=True, heads=.03)
+            return self
+        if kind == "contents":
+            if r.random() < .5: y = self.heading(m, y, w, bot, n=1) + self.px
+            self.contents(m, y, w, bot - (bot - y) * r.choice([0, 0, r.uniform(0, .5)]))
+            return self
+        if r.random() < .5:
+            bw, bh = int(w * r.uniform(.4, .9)), int(H * r.uniform(.15, .45)); bx = m + (w - bw) // 2; self.picture((bx, y, bx + bw, y + bh)); y += bh + self.px
+        if r.random() < .6: y = self.heading(m, y, w, bot)
+        y = self.halves(m, y + self.px // 2, w, bot)
+        if r.random() < .5: self.flow(m, y, w, bot)
+        return self
+
     def build(self):
         r = self.rng
+        share = G["cfg"].get("unusual_share", 0)
+        if share and r.random() < share: return self.unusual()
         kind = r.choices(["book", "news", "mag", "grammar", "plain"], [.42, .2, .18, .12, .08])[0]
         self.kind = kind
         if kind == "grammar": self.style = {"en": .35, "my": .3}
@@ -482,6 +577,11 @@ def paper(p: Page, rng):
         for _ in range(rng.randint(3, 40)):
             u, v = rng.randint(0, w), rng.randint(0, h); s = rng.randint(5, max(6, min(w, h) // 3)); col = tuple(int(q) for q in g.integers(0, 255, 3)) if c == 3 else (rng.randint(0, 255),) * 3
             (d.ellipse if rng.random() < .6 else d.rectangle)([u, v, u + s, v + s], fill=col if rng.random() < .7 else None, outline=col)
+        band = [(x - x0, y - y0, t, f) for x, y, t, f, b in p.signs if tuple(map(int, b)) == (x0, y0, x1, y1)]
+        if band:
+            wide = max(f.width(t) for _, _, t, f in band) / 2 + 20
+            d.rectangle([w / 2 - wide, band[0][1] - 10, w / 2 + wide, band[-1][1] + band[-1][3].h + 10], fill=(rng.randint(120, 200), rng.randint(0, 60), rng.randint(0, 60)))
+            for x, y, t, f in band: f.draw(d, x, y, t, (255, 255, rng.choice([255, 120])))
         a[y0:y1, x0:x1] = np.asarray(im, np.float32)
     v = rng.randint(0, 60); fg = np.array([v, v, v] if rng.random() < .93 else [rng.randint(0, 110) for _ in range(3)], np.float32)
     al = np.asarray(p.img, np.float32)[..., None] / 255
