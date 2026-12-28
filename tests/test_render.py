@@ -66,7 +66,7 @@ class Pages(unittest.TestCase):
                      syllables=["က"], random_share=0, cfg={"unusual_share": 1.0})
         kinds = set()
         with mock.patch.dict(render_page.G, setup, clear=True):
-            for seed in range(40):
+            for seed in range(60):
                 p = render_page.Page(random.Random(seed), seed).build()
                 kinds.add(p.kind)
                 text = "\n".join(b["text"] for b in p.blocks if b["text"])
@@ -75,7 +75,7 @@ class Pages(unittest.TestCase):
                 if p.kind == "photo":  # lettering inside a photo is not text of the page
                     self.assertTrue(any(b["label"] == "Image" for b in p.blocks))
                     render_page.paper(p, random.Random(seed))
-        self.assertEqual(kinds, {"contents", "halves", "photo"})
+        self.assertEqual(kinds, {"contents", "halves", "photo", "cries", "grid"})
 
     def test_dictionary_entries_that_point_to_another(self):
         setup = dict(lines=["ကောန်ဍုၚ် ဂမၠိုၚ် ဟီုလဴ မံၚ်ရ"], en=["one two three"], my=["က ခ ဂ"], random_share=0, cfg={})
@@ -86,6 +86,22 @@ class Pages(unittest.TestCase):
                 self.assertNotRegex(text, "‘’|ရှ။")
                 found += "’ ရှု။" in text
         self.assertGreater(found, 5)
+
+    def test_signs_a_font_draws_as_nothing(self):
+        import tempfile
+        from fontTools.ttLib import TTFont
+        from monocr.render import letters_of
+        self.assertIn(ord("."), letters_of(str(FONT)))
+        font = TTFont(str(FONT)); glyph = font["glyf"][font.getBestCmap()[ord(".")]]
+        glyph.numberOfContours = 0
+        for name in ("coordinates", "flags", "endPtsOfContours", "program", "components"):
+            if hasattr(glyph, name): delattr(glyph, name)
+        with tempfile.TemporaryDirectory() as folder:
+            font.save(f"{folder}/blank.ttf")
+            found = letters_of(f"{folder}/blank.ttf")
+        self.assertNotIn(ord("."), found)
+        self.assertIn(ord(","), found)
+        self.assertIn(ord("က"), found)
 
     def test_crops_named_for_training(self):
         self.assertEqual(render_page.listed("55-57 000060"), {55, 56, 57, 60})

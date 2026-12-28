@@ -434,6 +434,14 @@ def contact_sheet(stage: str, n: int, width: int = 1400) -> Path:
 
 # --------------------------------------------------------------------------- main
 
+def letters_of(path: str) -> set[int]:
+    """The characters a font can really draw. Some fonts list a sign, such as the full stop, and draw nothing for it:
+    the label would then name something that is not in the picture."""
+    font, listed = ImageFont.truetype(path, 40), set(TTFont(path, lazy=True).getBestCmap())
+    signs = [c for c in listed if 0x21 <= c <= 0x7E or 0x2010 <= c <= 0x2027 or 0x2030 <= c <= 0x205E]
+    return listed - {c for c in signs if not font.getmask(chr(c)).getbbox()}
+
+
 def main(cfg: dict, stage: str):
     require_shaping()
     if not FONTS_JSON.exists():
@@ -444,7 +452,7 @@ def main(cfg: dict, stage: str):
     for f in json.loads(FONTS_JSON.read_text(encoding="utf-8")):
         if f["ok"]:
             path = str(ROOT / f["path"])
-            fonts.append({"path": path, "family": f["family"], "cmap": set(TTFont(path, lazy=True).getBestCmap())})
+            fonts.append({"path": path, "family": f["family"], "cmap": letters_of(path)})
     out = IMAGES / stage
     out.mkdir(parents=True, exist_ok=True)
     ctx = get_context("spawn")

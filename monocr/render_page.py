@@ -15,11 +15,10 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
-from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from .config import CORPUS, FONTS_JSON, IMAGES, INPUT, ROOT, rel
-from .render import draw_text, pick_family, pick_style, random_syllable_text, load_font, G
+from .render import draw_text, letters_of, pick_family, pick_style, random_syllable_text, load_font, G
 from .shaping import require_shaping
 from .text import BLOCK_PROMPT, normalize, syllables, tidy
 
@@ -53,7 +52,7 @@ def vary_size(records, share, low=1_100_000):
 
 @lru_cache(maxsize=32)
 def latin_cmap(path):
-    return frozenset(TTFont(path, lazy=True).getBestCmap())
+    return frozenset(letters_of(path))
 
 
 class Face:
@@ -458,9 +457,48 @@ class Page:
             y += int(lh * r.uniform(.6, 1.2))
         return y
 
+    def cries(self, x, y, w, bottom):
+        """A cry or a sound printed a few times in a row, and then the text goes on: the model must stop in time."""
+        r = self.rng; f = self.face(); lh = self.lh(f); a, b = (r.choice(G["syllables"]) for _ in range(2))
+        dots = r.choice([" .. ", "... ", "၊ ", " ", " - "]); end = r.choice([" ...", "...", "။", ""]); one = r.choice([a + " ", ""]) + dots.join([b] * r.randint(2, 4)) + end
+        for _ in range(r.randint(1, 3)):
+            t = f.known(" ".join([one] * r.randint(1, 3))); n = r.randint(1, 4); y0 = y
+            if f.width(t) > w * .95: t = f.known(one)
+            if not t or f.width(t) > w * .95 or y + n * lh > bottom: break
+            for _ in range(n): f.draw(self.d, x + f.px, y, t, 255); y += lh
+            self.add("Text", "\n".join([t] * n), (x + f.px, y0, x + f.px + f.width(t), y - lh + f.h))
+            y = self.flow(x, y + f.px, w, min(bottom, y + r.randint(4, 14) * lh), heads=0) or y
+            y += f.px
+        return y
+
+    def grid(self, x, y, w, bottom):
+        """A ruled table whose cells have several lines: a cell is read to its end before the next one."""
+        r = self.rng; f = self.face(r.uniform(.8, 1)); lh = self.lh(f); pad = f.px * r.uniform(.3, .6); num = r.random() < .6; n = r.randint(1, 60)
+        tries = 0; kinds = [r.choice(["mon", "mon", "en", "my"]) for _ in range(r.choice([2, 2, 3, 3, 4]))]; nx = f.width("၁၀၀") + 2 * pad if num else 0
+        fr = [r.uniform(.8, 1.3) for _ in kinds]; cw = [(w - nx) * q / sum(fr) for q in fr]; mid = r.random() < .5; out, lines, y0 = [], [y], y
+        while True:
+            cells = [f.known(words(r, r.randint(1, 9)) if k == "mon" else english(r, 1, 9) if k == "en" else burmese(r, 2, 16)).strip() or "ဘာ" for k in kinds]
+            ls = [wrap(t, f, c - 2 * pad, 0, self.brk) for t, c in zip(cells, cw)]; h = max(map(len, ls)) * lh + 2 * pad
+            tries += 1
+            if y + h > bottom or tries > 60: break
+            if any(f.width(" ".join(q for q in ws if q)) > c - pad for l, c in zip(ls, cw) for ws, _ in l): continue  # too long a word
+            row, cx = [], x + nx
+            for t, l, c in zip(cells, ls, cw):
+                l = [([q for q in ws if q], full) for ws, full in l]
+                for k, (ws, _) in enumerate(l): f.draw(self.d, cx + pad, y + pad + k * lh + ((h - 2 * pad - len(l) * lh) / 2 if mid else 0), " ".join(ws), 255)
+                row.append(self.rejoin(t, l)); cx += c
+            if num: f.draw(self.d, x + pad, y + pad + ((h - 2 * pad - lh) / 2 if mid else 0), to_my(n), 255); row.insert(0, to_my(n)); n += 1
+            out.append(" ".join(row)); y += h; lines.append(y)
+        if not out: return y
+        for q in lines: self.d.line([(x, q), (x + w, q)], fill=255, width=2)
+        for q in [x] + [x + nx] * num + [x + nx + sum(cw[:k + 1]) for k in range(len(cw))]: self.d.line([(q, y0), (q, y)], fill=255, width=2)
+        self.add("Table", "\n".join(out), (x, y0, x + w, y))
+        return y
+
     def unusual(self):
-        """Pages on which it is easy to lose one's place: contents, verse in halves, a photo over some of the columns."""
-        r = self.rng; self.kind = kind = r.choices(["contents", "halves", "photo"], [.3, .3, .4])[0]
+        """Pages on which it is easy to lose one's place: contents, verse in halves, a photo over some of the columns,
+        cries that are repeated, tables with several lines in a cell."""
+        r = self.rng; self.kind = kind = r.choices(["contents", "halves", "photo", "cries", "grid"], [.2, .2, .25, .15, .2])[0]
         ncol = r.choice([2, 3, 3]) if kind == "photo" else 1
         colw = self.px * (r.uniform(13, 21) if ncol > 1 else r.uniform(22, 36)); gut = int(self.px * r.uniform(.8, 2)); m = int(self.px * r.uniform(1, 4))
         W = int(colw * ncol + gut * (ncol - 1) + 2 * m); H = int(W * (r.uniform(.8, 1.4) if ncol > 1 else r.uniform(1.1, 1.5)))
@@ -475,6 +513,11 @@ class Page:
             for q in range(ncol):
                 b = bot if q < ncol - 1 or last else tops[q] + (bot - tops[q]) * r.uniform(.4, 1)
                 self.flow(int(m + q * (colw + gut)), tops[q], int(colw), b, dense=True, heads=.03)
+            return self
+        if kind in ("cries", "grid"):
+            if r.random() < .5: y = self.flow(m, y, w, y + (bot - y) * r.uniform(.1, .3), heads=.1) or y
+            y = getattr(self, kind)(m, int(y) + self.px, w, bot)
+            if bot - y > self.px * 8: self.flow(m, int(y) + self.px, w, bot, heads=.05)
             return self
         if kind == "contents":
             if r.random() < .5: y = self.heading(m, y, w, bot, n=1) + self.px
@@ -676,7 +719,7 @@ def render(cfg, stage, split, indexes, workers=0):
     """Draw pages into work/images/<stage>/ and return their records."""
     rc = cfg["page"]["render"]
     read = lambda s: (CORPUS / f"{s}.txt").read_text(encoding="utf-8").splitlines()
-    fonts = [{"path": str(ROOT / f["path"]), "family": f["family"], "cmap": set(TTFont(str(ROOT / f["path"]), lazy=True).getBestCmap())}
+    fonts = [{"path": str(ROOT / f["path"]), "family": f["family"], "cmap": letters_of(str(ROOT / f["path"]))}
              for f in json.loads(FONTS_JSON.read_text(encoding="utf-8")) if f["ok"]]
     latin = sorted(str(p) for p in (INPUT / "latin").glob("*.ttf"))
     shutil.rmtree(IMAGES / stage / split, ignore_errors=True)
