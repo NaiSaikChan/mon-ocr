@@ -178,6 +178,14 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .block.wait textarea { min-height: 42px; border: 1px dashed var(--gold); animation: wait 1.4s infinite alternate; }
 @keyframes wait { to { background: var(--gold-soft); } }
 .block.head textarea { font-size: calc(var(--text) * 1.35); line-height: 1.75; }
+.block.table textarea:not(:focus) { position: absolute; width: 1px; height: 1px !important; padding: 0; opacity: 0; pointer-events: none; }
+.block.table textarea:focus + .grid { display: none; }
+.block.table { position: relative; }
+.grid { overflow-x: auto; padding: 4px 8px; }
+.grid table { width: max-content; max-width: 100%; border-collapse: collapse; font: var(--text)/1.8 MonText, Pyidaungsu, "Myanmar MN", sans-serif; }
+.grid td { min-width: 2.5em; padding: 2px 8px; border: 1px solid var(--line); background: #fff; vertical-align: top; }
+.grid td:focus { outline: 2px solid var(--gold); outline-offset: -2px; }
+.block:not(.table) .astext { display: none; }
 .tools { display: none; flex-wrap: wrap; gap: 0 2px; padding: 0 4px 4px; }
 .block.on .tools { display: flex; }
 .tools button { min-height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: #4c4453; font-size: 14px; }

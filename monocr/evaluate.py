@@ -24,7 +24,7 @@ PAGE_TOKENS = 4600  # longest output for a whole page
 
 def plain(s: str) -> str:
     """Text of a label or of the model's output, by the same spelling rules, so that these are not counted as errors."""
-    s = re.sub(r"<br\s*/?>|</p>\s*<p>", " ", s)
+    s = re.sub(r"<br\s*/?>|</p>\s*<p>|</?t(?:able|r|d|h)\b[^>]*>", " ", s)
     return " ".join(normalize(html.unescape(_TAG.sub("", s))).split())
 
 
@@ -83,7 +83,7 @@ def page_records(data: str) -> list[dict]:
     return recs
 
 
-_SAME = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'", "`": "'", "—": "-", "–": "-", "−": "-"})
+_SAME = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'", "`": "'", "—": "-", "–": "-", "−": "-", "|": None})  # | stands between the cells of a table in a text
 
 
 def bare(s: str) -> str:

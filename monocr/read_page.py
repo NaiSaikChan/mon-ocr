@@ -11,12 +11,12 @@ from PIL import Image
 
 from .evaluate import PAGE_TOKENS, load, newest_stage
 from .render_page import up_factor
-from .text import BLOCK_PROMPT, clean_text
+from .text import BLOCK_PROMPT, clean_text, html_tables
 
 
 def to_text(out: str) -> str:
-    """Model output (HTML) -> plain text: a blank line between paragraphs, <br> as a line break."""
-    out = re.sub(r"<br\s*/?>", "\n", out)
+    """Model output (HTML) -> plain text: a blank line between paragraphs, <br> as a line break, tables as `| a | b |`."""
+    out = re.sub(r"<br\s*/?>", "\n", html_tables(out))
     return clean_text(html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|div|tr)>", "\n\n", out))))
 
 

@@ -44,6 +44,11 @@ class Styles(unittest.TestCase):
 
 
 class Pages(unittest.TestCase):
+    def test_labels_of_tables(self):
+        self.assertEqual(render_page.esc("| က | <b> |\n| | ခ |"), "<table><tr><td>က<td>&lt;b&gt;<tr><td><td>ခ</table>")
+        self.assertEqual(render_page.esc("က\nခ"), "<p>က<br>ခ</p>")
+        self.assertEqual(render_page.page_target("စ\nဆ\n\n| က | ခ |\n| ဂ | ဃ |"), "<p>စ</p><p>ဆ</p><table><tr><td>က<td>ခ<tr><td>ဂ<td>ဃ</table>")
+
     def test_some_pages_are_shown_smaller(self):
         recs = [{"id": f"p{i}", "task": "page", "size": [1000, 1400], "up": 1.195} for i in range(400)]
         out = render_page.vary_size(recs + [{"id": "l", "task": "line", "size": [500, 40]}], 0.35)

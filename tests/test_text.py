@@ -2,7 +2,7 @@
 
 import unittest
 
-from monocr.text import has_mon_specific, normalize, syllables
+from monocr.text import has_mon_specific, html_tables, normalize, syllables, table_html, table_rows, table_text
 
 
 class TextTest(unittest.TestCase):
@@ -45,6 +45,18 @@ class TextTest(unittest.TestCase):
         for t in ("အခိၚ်ဂှ်ဒှ်အာယုက်ကီုရ", "ဗုဒ္ဓ", "လောကုတ္တဵု"):
             self.assertEqual("".join(syllables(t)), t)
         self.assertEqual(syllables("အခိၚ်ဂှ်"), ["အ", "ခိၚ်", "ဂှ်"])
+
+    def test_tables(self):
+        rows = [["က", "ခ <b>"], ["", "a & b"]]
+        self.assertEqual(table_rows(table_text(rows)), rows)
+        self.assertIsNone(table_rows("| က | ခ |\nဂ"))
+        self.assertEqual(table_rows("| က |\n| ခ | ဂ |"), [["က", ""], ["ခ", "ဂ"]])
+        read = lambda out: table_text(rows) if (rows := table_rows(html_tables(out).replace("</p>", ""))) else None
+        self.assertEqual(read("<table><tbody><tr><th>က</th><td>ခ<br>ဂ</td></tr></tbody></table>"), "| က | ခ ဂ |")
+        self.assertEqual(read("<table><tr><td>က<td>ခ"), "| က | ခ |")  # an answer that was cut off
+        self.assertIn("ခ &lt;b&gt;", table_html(rows))
+        self.assertEqual(html_tables("<p>စ</p>"), "<p>စ</p>")
+
 
 
 if __name__ == "__main__":

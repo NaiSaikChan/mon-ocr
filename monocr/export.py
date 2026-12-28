@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 
 from .config import INPUT
-from .text import syllables
+from .text import syllables, table_rows
 
 FONT = INPUT / "fonts" / "Pyidaungsu-2.5_Regular.ttf"
 SPARE_FONT = INPUT / "fonts" / "Padauk-Regular.ttf"  # for the few characters that the first one lacks
@@ -75,6 +75,18 @@ def hidden_font(data: bytes, key: uuid.UUID) -> bytes:
     return bytes(b ^ k[i % 16] for i, b in enumerate(data[:32])) + data[32:]
 
 
+def word_table(rows: list[list[str]], esc) -> str:
+    """A table with lines. The empty paragraph after it keeps two tables apart."""
+    wide = 9298 // len(rows[0])  # the width between the margins, in twentieths of a point
+    lines = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="808080"/>'
+                    for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    cell = lambda t: (f'<w:tc><w:tcPr><w:tcW w:w="{wide}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'
+                      f'<w:r><w:t xml:space="preserve">{esc(t)}</w:t></w:r></w:p></w:tc>')
+    return (f'<w:tbl><w:tblPr><w:tblW w:w="{wide * len(rows[0])}" w:type="dxa"/><w:tblBorders>{lines}</w:tblBorders></w:tblPr><w:tblGrid>'
+            + f'<w:gridCol w:w="{wide}"/>' * len(rows[0]) + "</w:tblGrid>"
+            + "".join(f'<w:tr><w:trPr><w:cantSplit/></w:trPr>{"".join(map(cell, r))}</w:tr>' for r in rows) + "</w:tbl><w:p/>")
+
+
 def to_docx(book: Book) -> bytes:
     esc = lambda t: html.escape(clean(t), quote=False)
     fonts = "".join(f' w:{k}="{FAMILY}"' for k in ("ascii", "hAnsi", "eastAsia", "cs"))
@@ -83,6 +95,9 @@ def to_docx(book: Book) -> bytes:
         for i, (heading, text) in enumerate(blocks):
             style = '<w:pStyle w:val="Heading1"/>' if heading else ""
             new = "<w:pageBreakBefore/>" if book.new_pages and n and not i else ""
+            if rows := table_rows(text):
+                body.append((f"<w:p><w:pPr>{new}</w:pPr></w:p>" if new else "") + word_table(rows, esc))
+                continue
             runs = "<w:br/>".join(f'<w:t xml:space="preserve">{esc(line)}</w:t>' for line in text.split("\n"))
             body.append(f"<w:p><w:pPr>{style}{new}</w:pPr><w:r>{runs}</w:r></w:p>")
     document = (f'{XML}<w:document {W}><w:body>{"".join(body)}<w:sectPr><w:footerReference w:type="default" r:id="rId4"/>'
@@ -171,6 +186,9 @@ def to_epub(book: Book) -> bytes:
     for n, blocks in enumerate(chapters(book), 1):
         body = []
         for name, heading, text in blocks:
+            if rows := table_rows(text):
+                body.append("<table>" + "".join(f"<tr>{''.join(f'<td>{esc(c)}</td>' for c in r)}</tr>" for r in rows) + "</table>")
+                continue
             lines = "<br/>".join(esc(l) for l in text.split("\n"))
             if heading:
                 number += 1
@@ -199,7 +217,8 @@ def to_epub(book: Book) -> bytes:
            + '</manifest><spine toc="ncx">' + "".join(f'<itemref idref="t{i}"/>' for i in range(len(files))) + "</spine></package>")
     css = (f'@font-face {{ font-family: "{FAMILY}"; src: url(font.ttf); }}\n'
            f'body {{ font-family: "{FAMILY}", "Padauk", serif; line-height: 1.8; }}\np {{ margin: 0 0 0.8em; }}\n'
-           "h1, h2 { font-size: 1.3em; font-weight: normal; line-height: 1.7; margin: 1.2em 0 0.6em; page-break-after: avoid; }\n")
+           "h1, h2 { font-size: 1.3em; font-weight: normal; line-height: 1.7; margin: 1.2em 0 0.6em; page-break-after: avoid; }\n"
+           "table { border-collapse: collapse; margin: 0 0 0.8em; }\ntd { border: 1px solid #888; padding: 0.1em 0.4em; vertical-align: top; }\n")
     container = ('<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" '
                  'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" '
                  'media-type="application/oebps-package+xml"/></rootfiles></container>')
@@ -214,6 +233,7 @@ A4 = (595.28, 841.89)
 MARGIN = 62.0
 SIZE, HEADING_SIZE = 12.0, 16.0
 LEADING = 1.95  # Mon letters have signs above and stacked letters below
+PAD = 4.0  # white around the text in a cell of a table
 CLOSING = "၊။,.!?:;)]}”’\"'"
 OPENING = "([{“‘"
 
@@ -329,12 +349,47 @@ class Pdf:
             x += pen * size / face.em
         self.pages[-1].append("\n".join(out) + "\nET EMC")
 
+    def columns(self, rows: list[list[str]], room: float) -> list[float]:
+        """Width of each column: narrow ones get what they need, and the wide ones share the rest."""
+        need = [max(self.width(r[i], SIZE) for r in rows) + 2 * PAD + 1 for i in range(len(rows[0]))]
+        out, wide = [0.0] * len(need), set(range(len(need)))
+        while wide:
+            share = (room - sum(out)) / len(wide)
+            narrow = {i for i in wide if need[i] <= share}
+            for i in narrow or wide:
+                out[i] = min(need[i], share)
+            wide = wide - narrow if narrow else set()
+        return out
+
+    def table(self, rows: list[list[str]], room: float):
+        """A table with lines around the cells. A row stays on one page when it fits there."""
+        widths, step = self.columns(rows, room), SIZE * LEADING
+        most = int((A4[1] - 2 * MARGIN - 2 * PAD) // step)
+        for r in rows:
+            cells = [self.lines(clean(c), SIZE, w - 2 * PAD) for c, w in zip(r, widths)]
+            for at in range(0, max(map(len, cells)), most):
+                part = [c[at:at + most] for c in cells]
+                high = step * max(map(len, part)) + 2 * PAD
+                if self.y - high < MARGIN:
+                    self.new_page()
+                x = MARGIN
+                for lines, w in zip(part, widths):
+                    self.pages[-1].append(f"0.5 w 0.5 G {x:.2f} {self.y - high:.2f} {w:.2f} {high:.2f} re S")
+                    for i, line in enumerate(lines):
+                        self.draw(line, x + PAD, self.y - PAD - i * step - SIZE * 1.25, SIZE)
+                    x += w
+                self.y -= high
+        self.y -= 14
+
     def write(self) -> bytes:
         room = A4[0] - 2 * MARGIN
         for n, (_, blocks) in enumerate(self.book.full_pages()):
             if not self.pages or self.book.new_pages and n:
                 self.new_page()
             for heading, text in blocks:
+                if rows := table_rows(text):
+                    self.table(rows, room)
+                    continue
                 size = HEADING_SIZE if heading else SIZE
                 lines = [l for part in clean(text).split("\n") for l in self.lines(part, size, room)]
                 step, top = size * LEADING, self.y > A4[1] - MARGIN - 1

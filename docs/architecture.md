@@ -99,7 +99,7 @@ Each stage starts from the `best` adapter of the stage before it. Inside a stage
 1. It loads Surya with the adapter of the newest trained stage. `--with` chooses another one.
 2. It enlarges a small image to about 2 million pixels.
 3. The model reads the whole page at once and decides the order of the columns itself.
-4. The output becomes plain text and goes through the rules in `text.py`.
+4. The output becomes plain text and goes through the rules in `text.py`. A table becomes a paragraph with one line for each row: `| cell | cell |` (`html_tables`).
 5. If the answer repeats itself or never ends, the page is read again in two halves, as in a book. `./mon eval pages` and `./mon eval feedback` read the same way (`read_whole`).
 6. The text is saved in `output/`. If the halves did not help, the command prints a warning.
 
@@ -172,7 +172,7 @@ flowchart LR
 5. When all text is ready, the model finds the boxes of the paragraphs. They are added to the screen without touching what was typed meanwhile.
 6. A block that the user draws goes before everything else: only that part of the page is cut out and read, between two groups of pages if a book is being read. On a page without text, this replaces the reading of the whole page.
 7. The text is kept as the user types it. The spelling rules were already applied when it was read.
-8. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work.
+8. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work. A paragraph in which every line looks like `| cell | cell |` becomes a real table (`table_rows` in `text.py`, `tableRows` in `web/app.js`).
 9. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
 
 `library/` is separate from `output/` and `input/feedback/` on purpose: documents of users are never training material.
@@ -186,6 +186,7 @@ flowchart LR
 | Read a page in one pass | Little code, and the model handles columns | Skipped text is only found in PDFs that hold text, by its length |
 | Find headers by comparing pages, not with the model's layout answer | Takes a fraction of a second a page instead of 11 seconds, and also finds the header of a book the model has not seen | A header that is printed once is not found |
 | Decide Mon or Burmese by rule, after reading | Can be checked and corrected without training | Unclear single words stay as they were read |
+| Keep tables as `| cell | cell |` lines in the text | One text file still holds the whole page, people can correct it by hand, and the errors are measured the same way as before | No joined cells, and no line breaks inside a cell |
 | Four stages | Each can be checked alone, and training goes from easy to hard | They must run in order |
 | Read with MLX on a Mac, train with torch | Several times as fast, with as few errors on the test pages | Thirty more libraries on the Mac, and a converted copy of the model (800 MB) |
 | Fixed library versions | `kernel.py` replaces an internal part of transformers 5.17.0 | Every upgrade needs new checks |

@@ -101,6 +101,38 @@ def clean_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(normalize(l) for l in tidy(text).splitlines())).strip()
 
 
+# --------------------------------------------------------------------------- tables
+# In a text, a table is a paragraph in which every line is one row: `| cell | cell |`. The model writes HTML.
+
+def table_rows(paragraph: str) -> list[list[str]] | None:
+    """The cells of a paragraph that is a table, row by row, or None. All rows get the same number of cells."""
+    lines = [l.strip() for l in paragraph.split("\n") if l.strip()]
+    if not lines or not all(len(l) > 2 and l[0] == l[-1] == "|" for l in lines):
+        return None
+    rows = [[c.strip() for c in l[1:-1].split("|")] for l in lines]
+    wide = max(map(len, rows))
+    return [r + [""] * (wide - len(r)) for r in rows]
+
+
+def table_text(rows: list[list[str]]) -> str:
+    cell = lambda t: " ".join(t.replace("|", "/").split())
+    return "\n".join("| " + " | ".join(map(cell, r)) + " |" for r in rows)
+
+
+def table_html(rows: list[list[str]]) -> str:
+    """Label for the model. Like Surya's own tables it has no closing tags for cells and rows, which saves tokens."""
+    return "<table>" + "".join("<tr>" + "".join(f"<td>{html.escape(c, quote=False)}" for c in r) for r in rows) + "</table>"
+
+
+def html_tables(out: str) -> str:
+    """The tables in the model's answer as paragraphs of `| cell | cell |` lines. The rest stays HTML."""
+    def one(m):
+        rows = [[re.sub(r"<[^>]+>", " ", c) for c in re.split(r"<t[dh][^>]*>", r)[1:]] for r in re.split(r"<tr[^>]*>", m[1])]
+        rows = [r for r in rows if any(c.strip() for c in r)]
+        return f"</p>{table_text(rows)}</p>" if rows else ""
+    return re.sub(r"<table[^>]*>(.*?)(?:</table>|$)", one, out, flags=re.S)
+
+
 _WA, _ZERO = "ဝ", "၀"
 _DIGITS_1_9 = set("၁၂၃၄၅၆၇၈၉")
 _MARKS = re.compile(r"[ါ-ှၖ-ၙၞ-ၠၢ-ၤၧ-ၭၱ-ၴႂ-ႍႏႚ-ႝ]")

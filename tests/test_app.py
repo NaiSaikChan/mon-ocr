@@ -292,6 +292,22 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(z.infolist()[0].filename, "mimetype")
         self.assertEqual(z.infolist()[0].compress_type, zipfile.ZIP_STORED)
 
+    def test_tables_stay_tables(self):
+        text = "| က | ခ & <i> |\n| ဂ |  |\n| ဃ | " + "ပ္ဍဲကြဴနူဂှ် " * 60 + "|"
+        book = export.Book("t", "", [("1", [(False, text), (False, "စ")]), ("2", [(False, text)])])
+        for kind, file, row, cell in (("docx", "word/document.xml", "<w:tr>", "<w:tc>"), ("epub", "OEBPS/text0001.xhtml", "<tr>", "<td>")):
+            with zipfile.ZipFile(io.BytesIO(export.write(book, kind)[0])) as z:
+                page = z.read(file).decode()
+            xml.dom.minidom.parseString(page)
+            tables = 2 if kind == "docx" else 1
+            self.assertEqual((page.count(row), page.count(cell)), (3 * tables, 6 * tables))
+        pdf = export.Pdf(book)
+        rows = export.table_rows(text)
+        self.assertLessEqual(sum(pdf.columns(rows, 400)), 400.01)
+        self.assertLess(pdf.columns(rows, 400)[0], 40)
+        self.assertEqual(pdf.columns([["က", "ခ"]], 400), [pdf.width(t, export.SIZE) + 2 * export.PAD + 1 for t in "ကခ"])
+        self.assertGreaterEqual(len(pdf.pages) if pdf.write() else 0, 2)
+
     def test_the_font_in_word_can_be_restored(self):
         import uuid
         key, font = uuid.uuid4(), export.FONT.read_bytes()

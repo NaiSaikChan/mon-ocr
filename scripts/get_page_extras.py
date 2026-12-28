@@ -5,7 +5,7 @@
 
 - work/corpus/en.txt and my.txt: Simple English and Burmese Wikipedia, for pages that mix languages.
   The text is by Wikipedia's authors, under CC BY-SA.
-- input/latin/: fonts for the English words.
+- input/latin/: fonts for the English words. Those in italic/ are only for short marks such as n. and v.
 - input/fonts/: Noto Sans Myanmar and Noto Serif Myanmar.
 All these fonts are under the SIL Open Font License 1.1, from https://github.com/google/fonts.
 """
@@ -27,6 +27,8 @@ from monocr.text import has_mon_specific, myanmar_ratio, normalize  # noqa: E402
 FONTS = {
     "latin/Tinos-Regular.ttf": "tinos/Tinos-Regular.ttf",
     "latin/Tinos-Bold.ttf": "tinos/Tinos-Bold.ttf",
+    "latin/italic/Tinos-Italic.ttf": "tinos/Tinos-Italic.ttf",
+    "latin/italic/Tinos-BoldItalic.ttf": "tinos/Tinos-BoldItalic.ttf",
     "latin/Arimo.ttf": "arimo/Arimo%5Bwght%5D.ttf",
     "fonts/NotoSansMyanmar.ttf": "notosansmyanmar/NotoSansMyanmar%5Bwdth,wght%5D.ttf",
     "fonts/NotoSerifMyanmar.ttf": "notoserifmyanmar/NotoSerifMyanmar-Regular.ttf",

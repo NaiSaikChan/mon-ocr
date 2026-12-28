@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from .config import CORPUS, FONTS_JSON, IMAGES, INPUT, ROOT, rel
 from .render import draw_text, letters_of, pick_family, pick_style, random_syllable_text, load_font, G
 from .shaping import require_shaping
-from .text import BLOCK_PROMPT, normalize, syllables, tidy
+from .text import BLOCK_PROMPT, normalize, syllables, table_html, table_rows, table_text, tidy
 
 LAYOUT_PROMPT = ("Output the layout of this image as JSON. Each entry is a dict with "
                  '"label", "bbox", and "count" fields. Bbox is x0 y0 x1 y1, normalized 0-1000.')
@@ -325,7 +325,7 @@ class Page:
                 f.draw(self.d, c0, y, t, 255); right = max(right, c0 + f.width(t)); cells.append(t)
             if num:
                 f.draw(self.d, x, y, to_my(start + j) + "။", 255); cells.insert(0, to_my(start + j) + "။")
-            txt.append(" ".join(cells)); y += lh
+            txt.append(table_text([cells]) if border else " ".join(cells)); y += lh
         if not txt: return None
         end = y - lh + f.h
         if border:
@@ -474,26 +474,88 @@ class Page:
     def grid(self, x, y, w, bottom):
         """A ruled table whose cells have several lines: a cell is read to its end before the next one."""
         r = self.rng; f = self.face(r.uniform(.8, 1)); lh = self.lh(f); pad = f.px * r.uniform(.3, .6); num = r.random() < .6; n = r.randint(1, 60)
-        tries = 0; kinds = [r.choice(["mon", "mon", "en", "my"]) for _ in range(r.choice([2, 2, 3, 3, 4]))]; nx = f.width("၁၀၀") + 2 * pad if num else 0
+        ncol = r.choice([2, 2, 3, 3, 4, 4, 5]); short = ncol > 3 or r.random() < .4; head = r.random() < .35; empty = r.choice([0, 0, .12])
+        tries = 0; kinds = [r.choice(["mon", "mon", "en", "my", "both"]) for _ in range(ncol)]; most = r.choice([99, 99, r.randint(1, 8)]); nx = f.width("၁၀၀") + 2 * pad if num else 0
         fr = [r.uniform(.8, 1.3) for _ in kinds]; cw = [(w - nx) * q / sum(fr) for q in fr]; mid = r.random() < .5; out, lines, y0 = [], [y], y
-        while True:
-            cells = [f.known(words(r, r.randint(1, 9)) if k == "mon" else english(r, 1, 9) if k == "en" else burmese(r, 2, 16)).strip() or "ဘာ" for k in kinds]
-            ls = [wrap(t, f, c - 2 * pad, 0, self.brk) for t, c in zip(cells, cw)]; h = max(map(len, ls)) * lh + 2 * pad
+        while len(out) < most:
+            cells = [["" if out and r.random() < empty else f.known(q).strip() for q in self.cell(k, short).split("\n")] for k in kinds]
+            if not any(any(c) for c in cells): continue
+            ls = [[l for t in c if t for l in wrap(t, f, w0 - 2 * pad, 0, self.brk)] for c, w0 in zip(cells, cw)]; h = max(map(len, ls)) * lh + 2 * pad
             tries += 1
             if y + h > bottom or tries > 60: break
             if any(f.width(" ".join(q for q in ws if q)) > c - pad for l, c in zip(ls, cw) for ws, _ in l): continue  # too long a word
             row, cx = [], x + nx
-            for t, l, c in zip(cells, ls, cw):
-                l = [([q for q in ws if q], full) for ws, full in l]
-                for k, (ws, _) in enumerate(l): f.draw(self.d, cx + pad, y + pad + k * lh + ((h - 2 * pad - len(l) * lh) / 2 if mid else 0), " ".join(ws), 255)
+            for c0, l, c in zip(cells, ls, cw):
+                l = [([q for q in ws if q], full) for ws, full in l]; t = " ".join(q for q in c0 if q)
+                for k, (ws, _) in enumerate(l): f.draw(self.d, cx + pad, y + pad + k * lh + ((h - 2 * pad - len(l) * lh) / 2 if mid else 0), " ".join(ws), 255, int(head and not out))
                 row.append(self.rejoin(t, l)); cx += c
             if num: f.draw(self.d, x + pad, y + pad + ((h - 2 * pad - lh) / 2 if mid else 0), to_my(n), 255); row.insert(0, to_my(n)); n += 1
-            out.append(" ".join(row)); y += h; lines.append(y)
+            out.append(row); y += h; lines.append(y)
         if not out: return y
         for q in lines: self.d.line([(x, q), (x + w, q)], fill=255, width=2)
         for q in [x] + [x + nx] * num + [x + nx + sum(cw[:k + 1]) for k in range(len(cw))]: self.d.line([(q, y0), (q, y)], fill=255, width=2)
-        self.add("Table", "\n".join(out), (x, y0, x + w, y))
+        self.add("Table", table_text(out), (x, y0, x + w, y))
         return y
+
+    def cell(self, kind, short=False):
+        """Text for a cell of a table. A line break stands between a word and its meaning below it."""
+        r = self.rng; n = 2 if short else 9
+        if kind == "syl": return r.choice(G["syllables"])
+        if kind == "both": return words(r, r.randint(1, 3)) + "\n" + r.choice(["({})", "{}"]).format(english(r, 1, 5) if r.random() < .6 else burmese(r, 2, 8))
+        return words(r, r.randint(1, n)) if kind == "mon" else english(r, 1, n) if kind == "en" else burmese(r, 2, n + 7)
+
+    def glossary(self, x, y, w, bottom):
+        """Words with their meaning in a second column: `word  n. meaning`. The kind of word is printed in italics."""
+        r = self.rng; f = self.face(); lh = self.lh(f); out, y0, right = [], y, x
+        slanted = [Face(self.body, r.choice(G["italic"]), f.px, self.nga)] if G["italic"] else [f]
+        at = x + w * r.uniform(.16, .36); room = x + w - at; extra = r.choice([0, 0, r.uniform(.2, .8)]) * f.px
+        for _ in range(r.randint(3, 22)):
+            word = f.known(words(r, r.choice([1, 1, 1, 2]))).strip("၊။ ")
+            if r.random() < .15: word += "၊ " + f.known(words(r, 1)).strip("၊။ ")
+            if not word or f.width(word) > at - x - f.px * .4: continue
+            parts = []                                       # (text, is it a mark in italics)
+            for k in range(r.choice([1, 1, 1, 2])):
+                mark = r.choice(["n.", "n.", "v.", "v.", "adj.", "adv.", "vt.", "vi.", "conj.", "prep."])
+                senses = [english(r, 1, 7) for _ in range(r.choice([1, 1, 1, 2, 3]))]
+                if not all(senses): break
+                text = senses[0] if len(senses) == 1 else " ".join(f"{i}. {s};" for i, s in enumerate(senses, 1)).rstrip(";")
+                parts += [(mark, True), (("(" + text + ")") if r.random() < .08 else text, False)]
+                if k == 0 and r.random() < .5: parts[-1] = (parts[-1][0] + ";", False)
+            todo = [(q, s) for t, s in parts for q in f.known(t).split(" ") if q]
+            lines, cur, cw, sp = [], [], 0.0, f.width(" ")
+            for q, s in todo:
+                qw = (slanted[0] if s else f).width(q)
+                if cur and cw + sp + qw > room: lines.append(cur); cur, cw = [], 0.0
+                cur.append((q, s, qw)); cw += qw + sp
+            if cur: lines.append(cur)
+            if not lines or any(sum(c[2] + sp for c in l) > room + sp for l in lines): continue
+            if y + (len(lines) - 1) * lh + f.h > bottom: break
+            f.draw(self.d, x, y, word, 255)
+            for l in lines:
+                cx = at
+                for q, s, qw in l: (slanted[0] if s else f).draw(self.d, cx, y, q, 255); cx += qw + sp
+                right = max(right, cx); y += lh
+            out.append(" ".join([word] + [q for q, _ in todo])); y += extra
+        if not out: return None
+        self.add("Text", "\n".join(out), (x, y0, right, y - extra - lh + f.h))
+        return y
+
+    def tables(self):
+        """A page of a textbook: ruled tables and lists of words between short paragraphs."""
+        r = self.rng; self.kind = "tables"; self.style = {"en": r.choice([.1, .35]), "my": r.choice([0, .2])}
+        W = int(self.px * r.uniform(26, 44)); H = int(W * r.uniform(1.1, 1.45)); m = int(self.px * r.uniform(1, 3.5))
+        self.canvas(W, H); w, y, bot = W - 2 * m, m, H - m; full = r.random() < .8
+        if r.random() < .5: y = self.heading(m, y, w, bot, align=r.choice(["center", "left"]))
+        if not full: bot = y + (bot - y) * r.uniform(.4, .9)
+        while bot - y > self.px * 4:
+            q = r.random(); y0 = y
+            if q < .5: y = self.grid(m, y, w, bot)
+            elif q < .62: y = self.rows(m + 8, y + 4, w - 16, bot, ["syl"] * r.randint(4, 12), r.randint(1, 6), border=True) or y
+            elif q < .8: y = self.glossary(m, y, w, bot) or y
+            elif q < .9: y = self.para(m, y, w, bot, r.randint(40, 260)) or y
+            else: y = self.para(m, y, w, bot, 0, text=english(r, 8, 45), indent=0) or y
+            y += int(self.px * (r.uniform(.4, 1.4) if y > y0 else 2))
+        return self
 
     def unusual(self):
         """Pages on which it is easy to lose one's place: contents, verse in halves, a photo over some of the columns,
@@ -534,6 +596,8 @@ class Page:
         r = self.rng
         share = G["cfg"].get("unusual_share", 0)
         if share and r.random() < share: return self.unusual()
+        share = G["cfg"].get("table_share", 0)
+        if share and r.random() < share: return self.tables()
         kind = r.choices(["book", "news", "mag", "grammar", "plain"], [.42, .2, .18, .12, .08])[0]
         self.kind = kind
         if kind == "grammar": self.style = {"en": .35, "my": .3}
@@ -670,7 +734,10 @@ def degrade(img, p: Page, rng, mode):
 
 # ------------------------------------------------------------------ records
 
-esc = lambda t: "<p>" + "<br>".join(html.escape(l, quote=False) for l in t.split("\n")) + "</p>"
+def esc(t):
+    """Label of one block. A block of `| cell | cell |` lines is a table."""
+    if rows := table_rows(t): return table_html(rows)
+    return "<p>" + "<br>".join(html.escape(l, quote=False) for l in t.split("\n")) + "</p>"
 
 
 def layout_json(blocks, W, H):
@@ -684,6 +751,7 @@ def layout_json(blocks, W, H):
 
 def init(stage, split, cfg, lines, train_lines, fonts, latin, en, my):
     inv = sorted({s for l in train_lines for w in l.split(" ") for s in syllables(w) if "\u1000" <= s[0] <= "\u102a" or "\u105a" <= s[0] <= "\u105d"})
+    G["italic"] = sorted(str(p) for p in (INPUT / "latin" / "italic").glob("*.ttf"))
     G.update(stage=stage, split=split, cfg=cfg, lines=lines, fonts=fonts, latin=latin, en=en, my=my, syllables=inv,
              random_share=cfg["random_share"] if split == "train" else 0)
 
@@ -781,7 +849,7 @@ def page_target(text, keep_lines=False):
     target = ""
     for block in re.split(r"\n\s*\n", curly(text)):
         lines = [normalize(l) for l in block.split("\n") if l.strip()]
-        if lines: target += esc("\n".join(lines)) if keep_lines else "".join(map(esc, lines))
+        if lines: target += esc("\n".join(lines)) if keep_lines or table_rows("\n".join(lines)) else "".join(map(esc, lines))
     return target
 
 

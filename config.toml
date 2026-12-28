@@ -69,6 +69,7 @@ styled = 0.25             # artificially bold or slanted words and headings, for
 repeat_share = 0.1        # pages that say nearly the same again and again: the model must not lose its place
 dictionary_share = 0.08   # Mon words explained in Burmese, and entries that point to another one (‘word’ ရှု။)
 unusual_share = 0.08      # contents lists, verse in two halves, a photo over some columns, repeated cries, tables with long cells
+table_share = 0.12        # textbook pages with ruled tables and lists of words, whose labels are tables
 layout_share = 0.2        # also teach where the blocks are, for this share of the pages
 block_share = 0.35        # also cut up to two blocks out of this share of the pages
 

@@ -471,16 +471,39 @@ function render() {
       const area = el("textarea", { value: b.text, spellcheck: false, rows: 1, lang: "mnw", "aria-label": w.block(N(i + 1)), placeholder: b.wait ? w.blockStates[jobs.get(b.wait)?.state] || "" : w.typeHere, readOnly: !!b.wait });
       const tool = (label, f, more = {}) => el("button", { type: "button", onclick: f, ...more }, label);
       const row = el("div", { class: "block" + (HEAD.test(b.label) ? " head" : "") + (b.wait ? " wait" : "") }, area, el("div", { class: "tools" },
+        tool(w.asText, () => focus(i, 0), { class: "astext" }),
         tool(w.heading, () => change(() => { b.label = HEAD.test(b.label) ? "Text" : "Section-Header"; }), { "aria-pressed": HEAD.test(b.label) }),
         tool(w.join, () => join(i), { disabled: !i }), tool(w.up, () => move(i, -1), { disabled: !i }), tool(w.down, () => move(i, 1), { disabled: i === E.blocks.length - 1 }),
         tool(w.drop1, () => { change(() => { E.blocks.splice(i, 1); if (!E.blocks.length) E.blocks.push(empty()); E.on = -1; }); toast(w.removed, w.undoIt, () => undo(E.past, E.future)); })));
       area.onfocus = () => select(i, "box");
       area.oninput = () => { if (Date.now() - E.stamp > 1200 || E.typed !== i) remember(); E.stamp = Date.now(); E.typed = i; b.text = area.value; fit(area); touched(); };
+      const show = () => { row.querySelector(".grid")?.remove(); const g = b.wait ? null : grid(area, i); row.classList.toggle("table", !!g); if (g) area.after(g); };
+      area.onblur = show; show();
       area.onkeydown = e => typing(e, area, i);
       return row;
     }));
   fitAll(); $("text").scrollTop = top;
   boxes(); buttons();
+}
+
+// A paragraph is a table when each of its lines is one row: | cell | cell |. The same rule is in text.py.
+function tableRows(text) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+  if (!lines.length || !lines.every(l => l.length > 2 && l[0] === "|" && l.at(-1) === "|")) return null;
+  const cells = lines.map(l => l.slice(1, -1).split("|").map(c => c.trim())), wide = Math.max(...cells.map(r => r.length));
+  return cells.map(r => [...r, ...Array(wide - r.length).fill("")]);
+}
+const tableText = cells => cells.map(r => `| ${r.map(c => c.replace(/\|/g, "/").split(/\s+/).join(" ").trim()).join(" | ")} |`).join("\n");
+// The cells can be edited in place. The text of the whole table stays in the text field, which shows when it is chosen.
+function grid(area, i) {
+  const cells = tableRows(area.value);
+  if (!cells) return null;
+  const table = el("table", { lang: "mnw", "aria-label": w.block(N(i + 1)) }, cells.map((r, y) => el("tr", {}, r.map((c, x) => {
+    const td = el("td", { spellcheck: false, onfocus: () => select(i, "box"), onkeydown: e => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); table.rows[y + 1]?.cells[x].focus(); } },
+      oninput: () => { cells[y][x] = td.textContent; area.value = tableText(cells); area.oninput(); } }, c);
+    td.contentEditable = "plaintext-only"; return td;
+  }))));
+  return el("div", { class: "grid" }, table);
 }
 
 const rows = () => $("text").querySelectorAll(".block");

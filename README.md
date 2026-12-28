@@ -83,7 +83,7 @@ bash setup.sh      # once, on a Mac with Apple Silicon
 
 - **Expect 4 to 12 seconds a page** on an M4. You can pause, close the browser, or stop the program: it continues where it was.
 - **Your files stay on your computer**, in `library/`. Git ignores this folder. Delete a document on the first screen to remove it.
-- **Only text is exported.** Photos, tables and columns of the original are not.
+- **Text and tables are exported.** Photos and columns of the original are not. A table shows as a table: click a cell to correct it, or use *Edit as text* to add and remove rows (`| cell | cell |`, one line for each row).
 - **Without a model of your own** in `runs/`, it uses the published one and downloads it the first time (1.4 GB).
 - **Not for training:** corrections made here stay in the document. To collect training pages, use [`./mon feedback`](#6-correct-mistakes-and-train-on-them).
 
