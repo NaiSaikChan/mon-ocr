@@ -17,7 +17,7 @@ Character accuracy (100% − character error rate) without counting spaces. The 
 | 10 newer crops with bold, decorative or worn print (266 characters) | – | 96.2% | **98.5%** |
 | 16 corrected book pages (about 21,500 characters) | – | **98.4%** | 97.5% |
 
-None of these test images were used in training. The sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. The first three rows also helped to choose between several trained versions. Curly and straight quotes, and long and short dashes, count as equal.
+None of these test images were used in training. The sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. All rows also helped to choose between several trained versions, so they can be slightly too good for version 4. Curly and straight quotes, and long and short dashes, count as equal.
 
 The last row needs a word. Those pages were corrected in `./mon feedback`, starting from what version 3 had read, so its mistakes that nobody noticed count as correct. Most of the difference comes from three pages: rows of dots that lead to a page number, a table that version 4 reads in another order, and a page that prints the same sound many times. In the pages we compared with the print, version 4 made fewer mistakes in dictionary headwords and Burmese words.
 
