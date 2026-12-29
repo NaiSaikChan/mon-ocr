@@ -189,7 +189,7 @@ This needs a trained `paragraph` model and a GPU with about 40 GB. First downloa
 | 5 | `./mon train final` | A short last stage on that mix |
 | 6 | `./mon eval pages` | Tests on your pages in `input/pages/test/` |
 
-For version 3, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. Version 5, which continues from version 4, took about 5 hours on 44,586 images. If memory runs out, lower `batch_tokens` in `config.toml`.
+For version 3, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. Version 5, which continues from version 4, took about 4 hours, most of it on an A100, for 44,586 images. If memory runs out, lower `batch_tokens` in `config.toml`.
 
 Before you train on your own pages, check that each text file matches its picture. Text that differs from the picture teaches the model mistakes: 14 pages of one dictionary, with `ရှ။` where the print has `ရှု။`, were enough to make a trial version write it wrong on other pages.
 
