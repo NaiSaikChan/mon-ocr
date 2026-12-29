@@ -39,12 +39,22 @@ def fitted_size(width, height, max_size=(3072, 2048), min_size=(1792, 28), grid=
 
 
 def plain(text):
-    text = re.sub(r"<br\s*/?>|</p>\s*<p>", " ", text)
+    text = re.sub(r"<br\s*/?>|</p>\s*<p>|</?t(?:able|r|d|h)\b[^>]*>", " ", text)
     return tidy(" ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split()))
 
 
+def table(match):
+    """A table in the model's answer as lines of text. The same as in monocr/text.py."""
+    rows = [[" ".join(re.sub(r"<[^>]+>", " ", c).replace("|", "/").split()) for c in re.split(r"<t[dh][^>]*>", r)[1:]]
+            for r in re.split(r"<tr[^>]*>", match[1])]
+    rows = ["| " + " | ".join(r) + " |" for r in rows if any(r)]
+    return "</p>" + "\n".join(rows) + "</p>" if rows else ""
+
+
 def plain_page(text):
-    """Like `plain`, but keeps line breaks and puts a blank line between paragraphs."""
+    """Like `plain`, but keeps line breaks and puts a blank line between paragraphs. Each row of a table is one line:
+    `| cell | cell |`."""
+    text = re.sub(r"<table[^>]*>(.*?)(?:</table>|$)", table, text, flags=re.S)
     text = re.sub(r"</(p|h\d|div|tr)>", "\n\n", re.sub(r"<br\s*/?>", "\n", text))
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     lines = (" ".join(line.split()) for line in text.splitlines())

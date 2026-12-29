@@ -8,22 +8,29 @@ It reads **whole pages**, including pages with two or three columns, and cropped
 
 ## Results
 
-Character accuracy (100% − character error rate) without counting spaces. The model on Hugging Face is version 3. Version 4 was made in December 2026 and is not published yet:
+The trained model is called **Surya LoikMon OCR**. The one on Hugging Face is version 5, from December 2026. Character accuracy (100% − character error rate) without counting spaces:
 
-| Test images | Version 2 | Version 3 | Version 4 |
+| Test images | Version 3 | Version 4 | Version 5 |
 |---|---|---|---|
-| 4 whole real pages (4,936 characters) | 39.6% | 99.0% | **99.0%** |
-| 24 crops from real printed material (1,233 characters) | 98.1% | 98.5% | **98.6%** |
-| 10 newer crops with bold, decorative or worn print (266 characters) | – | 96.2% | **98.5%** |
-| 16 corrected book pages (about 21,500 characters) | – | **98.4%** | 97.5% |
+| 4 whole real pages (4,936 characters) | 99.0% | 99.0% | **99.0%** |
+| 24 crops from real printed material (1,233 characters) | 98.5% | 98.6% | **98.9%** |
+| 10 newer crops with bold, decorative or worn print (266 characters) | 96.2% | **98.5%** | 98.1% |
+| 16 corrected book pages (about 21,500 characters) | **98.4%** | 97.5% | 98.0% |
+| 76 pages of four books whose other pages were used in training (137,504 characters) | – | 98.69% | **99.95%** |
+| Table cells on those 76 pages that are completely right, in the right row and column (704 cells) | – | 0 | **699** |
 
-None of these test images were used in training. The sets are small, and the test pages come from the same collection as the five real training pages, so expect other material to differ. All rows also helped to choose between several trained versions, so they can be slightly too good for version 4. Curly and straight quotes, and long and short dashes, count as equal.
+**How to read these numbers.** None of these images were used in training. The last two rows are what to expect from more pages of a book the model knows, not from a new book: the same four books, with their fonts and layouts, were in the training. For other material the first four rows are the better guide. The sets are small, and they also helped to choose between trained versions, so they can be slightly too good. Curly and straight quotes, and long and short dashes, count as equal.
 
-The last row needs a word. Those pages were corrected in `./mon feedback`, starting from what version 3 had read, so its mistakes that nobody noticed count as correct. Most of the difference comes from three pages: rows of dots that lead to a page number, a table that version 4 reads in another order, and a page that prints the same sound many times. In the pages we compared with the print, version 4 made fewer mistakes in dictionary headwords and Burmese words.
+The corrected book pages were corrected in `./mon feedback`, starting from what version 3 had read, so its mistakes that nobody noticed count as correct. For six of these pages, from a dictionary, we have the exact text: there version 5 has 0.16% errors, version 4 has 1.14%, and the corrected text itself 1.17%.
 
-Version 4 was trained on crops of bold and decorative print, on corrected book pages, and on new computer-made pages (contents lists, dictionaries, ruled tables). It was then blended with version 3, which kept the reading order of whole pages.
+**What is new in version 5.** It reads ruled tables as tables, and it was trained on the exact text of four books in Mon, Burmese and English: a Mon language textbook, a dictionary, an art book and a research work. The books are not ours to share, so neither their pages nor their text are in this repository. The finished model is a blend of 85% version 5 and 15% version 4, because that repeated itself less often on old scans with the same accuracy.
 
-Known weak points: faded print and old scans where the other side shines through, look-alike letters (such as `ဝ်` and `ၚ်`), `င` instead of `ၚ` in some Mon words of a dictionary with Burmese, dots inside numbers such as 1.5.7, tables (they come back as plain text), and, rarely, text that repeats in a loop.
+Known weak points:
+
+- Old scans where the other side of the paper shines through. On 28 such magazine and book pages, one repeated itself in a loop (version 4: two). `./mon` then reads the page again in halves, but the worst pages stay unusable.
+- Look-alike letters, such as `ဝ်` and `ၚ်` or `ွ` and `္ပ`, and Burmese `င` where Mon `ၚ` is meant or the other way round.
+- Tables without lines come back as text, and joined cells become empty ones.
+- Rows of dots before a page number, dots inside numbers such as 1.5.7, and faded print.
 
 ## Requirements
 
@@ -42,7 +49,7 @@ Known weak points: faded print and old scans where the other side shines through
 
 ## Read images with the trained model
 
-The model is on Hugging Face: [`saikchan/surya-mon-ocr`](https://huggingface.co/saikchan/surya-mon-ocr). The script downloads it (1.4 GB) the first time.
+The model, Surya LoikMon OCR, is on Hugging Face: [`saikchan/surya-mon-ocr`](https://huggingface.co/saikchan/surya-mon-ocr). The script downloads it (1.4 GB) the first time.
 
 ```bash
 pip install "transformers==5.17.0" torch torchvision pillow
@@ -61,6 +68,8 @@ ocr = MonOCR()
 print(ocr.read_page("page1.png"))   # a whole page
 print(ocr.read("line1.png"))        # one line or one paragraph
 ```
+
+A ruled table comes back as one line for each row: `| cell | cell |`.
 
 For good results, use one page per image, keep the text level, and leave a small margin.
 
@@ -180,7 +189,7 @@ This needs a trained `paragraph` model and a GPU with about 40 GB. First downloa
 | 5 | `./mon train final` | A short last stage on that mix |
 | 6 | `./mon eval pages` | Tests on your pages in `input/pages/test/` |
 
-For the published model, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. If memory runs out, lower `batch_tokens` in `config.toml`.
+For version 3, stage `page` took about 2 hours and stage `final` about 30 minutes on an A100. Version 5, which continues from version 4, took about 5 hours on 44,586 images. If memory runs out, lower `batch_tokens` in `config.toml`.
 
 Before you train on your own pages, check that each text file matches its picture. Text that differs from the picture teaches the model mistakes: 14 pages of one dictionary, with `ရှ။` where the print has `ရှု။`, were enough to make a trial version write it wrong on other pages.
 
@@ -239,7 +248,7 @@ In print, Mon `ၚ်` and Burmese `င်` look the same. The page underlines t
 
 All settings are in [`config.toml`](config.toml). The settings of the published model are in [`configs/published.toml`](configs/published.toml).
 
-You cannot reproduce the published model exactly from this repository. It was also trained with eight fonts that are not included, because their license does not clearly allow sharing, its Wikipedia text was prepared slightly differently, and `get_page_extras.py` downloads similar but not identical fonts for the English words. The real training pages and their labels are the same.
+You cannot reproduce the published model exactly from this repository. Versions 4 and 5 were also trained on corrected pages, and version 5 on four books, that may not be shared. All versions used eight fonts that are not included, because their license does not clearly allow sharing, their Wikipedia text was prepared slightly differently, and `get_page_extras.py` downloads similar but not identical fonts for the English words. The real training pages and their labels are the same.
 
 ## Spelling in the output
 
