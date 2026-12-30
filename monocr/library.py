@@ -1,6 +1,7 @@
 """The documents of `./mon app`: which files they are made of, which pages to read, and the text of each page.
 
     library/ID/document.json       title, files, chosen pages, state
+    library/ID/cover.jpg           the user's own picture for the cover of the exported book
     library/ID/f1.pdf              a copy of each file that was added
     library/ID/pages/f1-0003.json  text of page 3 of f1: as it was read, and with the corrections
     library/ID/pages/f1-0003.jpg   the picture that was read
@@ -28,6 +29,7 @@ from PIL import Image, ImageOps
 from . import blocks as layout
 from . import read_pdf
 from .config import ROOT, write_json
+from .export import LANGUAGES
 from .feedback import paragraphs, place, with_boxes, without_text
 from .render_page import MAX_UP, PAGE_PX
 
@@ -35,6 +37,10 @@ FOLDER = ROOT / "library"
 TURNS = (0, 90, 180, 270)
 THUMB = 280  # pixels
 SHARP = 2400  # width in pixels of the page on the screen: sharp on a Retina display, and when it is enlarged
+
+
+COVER = (1600, 2560)  # pixels, the most that shops and readers ask for
+COVERS = ("first", "own", "none")  # the first page of the book, the user's own picture, no cover
 
 
 class Refused(ValueError):
@@ -45,9 +51,14 @@ def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def plain_digits(text: str) -> str:
+    """Burmese digits become 0-9."""
+    return "".join(str(unicodedata.digit(c)) if c.isdigit() else c for c in text)
+
+
 def chosen(text: str, last: int) -> list[int]:
     """Page numbers of "1-3,5"; digits may be Burmese."""
-    text = "".join(str(unicodedata.digit(c)) if c.isdigit() else c for c in text).replace("–", "-").replace("၊", ",")
+    text = plain_digits(text).replace("–", "-").replace("၊", ",")
     try:
         return read_pdf.chosen(text.strip(" ,"), last)
     except SystemExit:
@@ -107,15 +118,7 @@ class Library:
         if b"%PDF-" in head:
             kind, ext, count = "pdf", ".pdf", pdf_pages(sent)
         else:
-            try:
-                with Image.open(sent) as im:
-                    kind, count = "image", 1
-                    ext = {"PNG": ".png", "JPEG": ".jpg", "MPO": ".jpg"}.get(im.format)
-                    im.load()
-            except Exception:
-                raise Refused("damaged" if head.startswith((b"\x89PNG", b"\xff\xd8")) else "type") from None
-            if not ext:
-                raise Refused("type")
+            kind, ext, count = "image", picture_type(sent, head), 1
         with self.lock:
             number = 1 + max((int(f["id"][1:]) for f in doc["files"]), default=0)
             while (path := self.path(doc) / f"f{number}{ext}").exists():
@@ -172,6 +175,53 @@ class Library:
                     "title": str(sent.get("title", doc["title"])).strip()[:200] or doc["title"],
                     "author": str(sent.get("author", doc["author"])).strip()[:200]}
             self.write(doc)
+
+    # ---------------------------------------------------------------- the exported book
+
+    def about(self, doc: dict) -> dict:
+        """What the export box shows. `own` changes with the user's picture, and is empty without one."""
+        own = self.path(doc) / "cover.jpg"
+        book = {"title": "", "language": LANGUAGES[0], "year": "", "cover": COVERS[0], **doc.get("book", {})}
+        return {**book, "title": book["title"] or doc["title"], "author": doc["author"],
+                "own": str(own.stat().st_mtime_ns) if own.exists() else ""}
+
+    def set_about(self, doc: dict, sent: dict) -> dict:
+        """Title, author, language, year and kind of cover. What is not sent stays as it is."""
+        with self.lock:
+            old = self.about(doc)
+            title, author, year = (str(sent.get(k, old[k])).strip()[:200] for k in ("title", "author", "year"))
+            language, cover = sent.get("language", old["language"]), sent.get("cover", old["cover"])
+            year = plain_digits(year)
+            if not re.fullmatch(r"\d{0,4}", year):
+                raise Refused("year")
+            if language not in LANGUAGES or cover not in COVERS or cover == "own" and not old["own"]:
+                raise ValueError("unknown language or cover")
+            # The title follows the name of the document until the user gives the book another one.
+            doc["book"] = {"title": "" if title == doc["title"] else title, "language": language, "year": year, "cover": cover}
+            doc["author"] = author
+            self.write(doc)
+            return self.about(doc)
+
+    def set_cover(self, doc: dict, sent: Path):
+        """Take over the user's own picture for the cover."""
+        with sent.open("rb") as fh:
+            picture_type(sent, fh.read(1024))
+        data = cover_file(photo(sent))
+        with self.lock:
+            (self.path(doc) / "cover.jpg").write_bytes(data)
+            self.set_about(doc, {"cover": "own"})
+
+    def cover(self, doc: dict) -> bytes:
+        """The picture for the cover, or nothing. The first page is taken whole, also when it was not chosen to be read."""
+        which = self.about(doc)["cover"]
+        if which == "none":
+            return b""
+        if which == "own":
+            return (self.path(doc) / "cover.jpg").read_bytes()
+        file = doc["files"][0]
+        source = self.path(doc) / file["path"]
+        im = small_picture(source, 1, COVER[0], "-scale-to-x") if file["kind"] == "pdf" else photo(source)
+        return cover_file(turned(im, file["turns"].get("1", 0)))
 
     # ---------------------------------------------------------------- pages
 
@@ -339,7 +389,7 @@ class Library:
                             "status": "waiting" if not p or p.get("again") else p["status"],
                             "bad": bool(p and p["bad"]), "done": bool(p and p["done"]), "again": bool(p and p.get("again")),
                             "version": p["sha256"][:8] if p else ""})
-            return {**self.summary(doc), "files": doc["files"], "list": out}
+            return {**self.summary(doc), "files": doc["files"], "list": out, "book": self.about(doc)}
 
     def page_view(self, doc: dict, k: str) -> dict:
         with self.lock:
@@ -421,6 +471,26 @@ class Library:
 def turned(im: Image.Image, turn: int) -> Image.Image:
     """Turned clockwise."""
     return im.rotate(-turn, expand=True) if turn else im
+
+
+def picture_type(path: Path, head: bytes) -> str:
+    """The ending for a PNG or JPEG file. Other files and damaged ones are refused. `head`: how the file begins."""
+    try:
+        with Image.open(path) as im:
+            ext = {"PNG": ".png", "JPEG": ".jpg", "MPO": ".jpg"}.get(im.format)
+            im.load()
+    except Exception:
+        raise Refused("damaged" if head.startswith((b"\x89PNG", b"\xff\xd8")) else "type") from None
+    if not ext:
+        raise Refused("type")
+    return ext
+
+
+def cover_file(im: Image.Image) -> bytes:
+    im.thumbnail(COVER, Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=88)
+    return out.getvalue()
 
 
 def poppler(*command) -> subprocess.CompletedProcess:

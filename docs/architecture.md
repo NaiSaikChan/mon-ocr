@@ -173,6 +173,7 @@ flowchart LR
 6. A block that the user draws goes before everything else: only that part of the page is cut out and read, between two groups of pages if a book is being read. On a page without text, this replaces the reading of the whole page.
 7. The text is kept as the user types it. The spelling rules were already applied when it was read.
 8. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work. A paragraph in which every line looks like `| cell | cell |` becomes a real table (`table_rows` in `text.py`, `tableRows` in `web/app.js`).
+   The cover and the details of the book are kept in `document.json` (`Library.about`), and the user's own picture in `cover.jpg`. EPUB has a place for all of them. Word has none for the year, so it is a custom property named `Year`. In a PDF they are in the document information and in XMP.
 9. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
 
 `library/` is separate from `output/` and `input/feedback/` on purpose: documents of users are never training material.

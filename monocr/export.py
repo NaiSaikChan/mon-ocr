@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import lru_cache
 
+from PIL import Image
+
 from .config import INPUT
 from .text import syllables, table_rows
 
@@ -24,7 +26,7 @@ FONT = INPUT / "fonts" / "Pyidaungsu-2.5_Regular.ttf"
 SPARE_FONT = INPUT / "fonts" / "Padauk-Regular.ttf"  # for the few characters that the first one lacks
 FAMILY = "Pyidaungsu"
 HEADINGS = ("Section-Header", "Title")
-LANGUAGE = "mnw"
+LANGUAGES = ("mnw", "my", "en")  # what a book can be marked as; the first one if the user does not say
 
 
 @dataclass
@@ -33,9 +35,19 @@ class Book:
     author: str = ""
     pages: list[tuple[str, list[tuple[bool, str]]]] = field(default_factory=list)  # (page name, [(is a heading, text)])
     new_pages: bool = True  # each scanned page starts a new page
+    language: str = LANGUAGES[0]
+    year: str = ""  # up to four digits
+    cover: bytes = b""  # a JPEG picture
 
     def full_pages(self):
         return [(name, blocks) for name, blocks in self.pages if blocks]
+
+
+def fitted(cover: bytes, wide: float, high: float) -> tuple[float, float]:
+    """Width and height of the cover when it is as large as this space allows."""
+    with Image.open(io.BytesIO(cover)) as im:
+        scale = min(wide / im.width, high / im.height)
+        return im.width * scale, im.height * scale
 
 
 def clean(text: str) -> str:
@@ -87,14 +99,30 @@ def word_table(rows: list[list[str]], esc) -> str:
             + "".join(f'<w:tr><w:trPr><w:cantSplit/></w:trPr>{"".join(map(cell, r))}</w:tr>' for r in rows) + "</w:tbl><w:p/>")
 
 
+def word_cover(book: Book, esc) -> str:
+    """The cover on a page of its own, in the middle of the sheet and as large as it allows."""
+    size = [round(v * 12700) for v in fitted(book.cover, *A4)]  # Word counts 12700 to a point
+    ext = 'cx="%d" cy="%d"' % tuple(size)
+    place = "".join(f'<wp:position{d} relativeFrom="page"><wp:align>center</wp:align></wp:position{d}>' for d in "HV")
+    drawing = "http://schemas.openxmlformats.org/drawingml/2006"
+    return (f'<w:p><w:r><w:drawing><wp:anchor xmlns:wp="{drawing}/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" '
+            'simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            f'{place}<wp:extent {ext}/><wp:wrapNone/><wp:docPr id="1" name="Cover" descr="{esc(book.title)}"/><wp:cNvGraphicFramePr/>'
+            f'<a:graphic xmlns:a="{drawing}/main"><a:graphicData uri="{drawing}/picture"><pic:pic xmlns:pic="{drawing}/picture">'
+            '<pic:nvPicPr><pic:cNvPr id="1" name="cover.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId5"/>'
+            f'<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext {ext}/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor>'
+            '</w:drawing></w:r></w:p>')
+
+
 def to_docx(book: Book) -> bytes:
     esc = lambda t: html.escape(clean(t), quote=False)
     fonts = "".join(f' w:{k}="{FAMILY}"' for k in ("ascii", "hAnsi", "eastAsia", "cs"))
-    body = []
+    body = [word_cover(book, lambda t: html.escape(clean(t)))] if book.cover else []
     for n, (_, blocks) in enumerate(book.full_pages()):
         for i, (heading, text) in enumerate(blocks):
             style = '<w:pStyle w:val="Heading1"/>' if heading else ""
-            new = "<w:pageBreakBefore/>" if book.new_pages and n and not i else ""
+            new = "<w:pageBreakBefore/>" if not i and (book.new_pages if n else book.cover) else ""
             if rows := table_rows(text):
                 body.append((f"<w:p><w:pPr>{new}</w:pPr></w:p>" if new else "") + word_table(rows, esc))
                 continue
@@ -102,7 +130,8 @@ def to_docx(book: Book) -> bytes:
             body.append(f"<w:p><w:pPr>{style}{new}</w:pPr><w:r>{runs}</w:r></w:p>")
     document = (f'{XML}<w:document {W}><w:body>{"".join(body)}<w:sectPr><w:footerReference w:type="default" r:id="rId4"/>'
                 '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1304" w:right="1304" w:bottom="1304" w:left="1304" '
-                'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>')
+                'w:header="708" w:footer="708" w:gutter="0"/>' + ('<w:pgNumType w:start="0"/><w:titlePg/>' if book.cover else "")  # no number on it
+                + "</w:sectPr></w:body></w:document>")
     styles = (f'{XML}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts{fonts}/><w:sz w:val="24"/><w:szCs w:val="24"/>'
               '<w:lang w:val="en-US" w:bidi="my-MM"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" '
               'w:line="460" w:lineRule="atLeast"/></w:pPr></w:pPrDefault></w:docDefaults>'
@@ -123,27 +152,38 @@ def to_docx(book: Book) -> bytes:
     types = (f'{XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
              '<Default Extension="xml" ContentType="application/xml"/>'
+             '<Default Extension="jpg" ContentType="image/jpeg"/>'
              '<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>'
              + "".join(f'<Override PartName="/word/{f}.xml" ContentType="{word}{t}+xml"/>' for f, t in (
                  ("document", "document.main"), ("styles", "styles"), ("settings", "settings"), ("fontTable", "fontTable"),
                  ("footer1", "footer")))
              + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+             '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>'
              "</Types>")
     time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     core = (f'{XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
             'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '
             f'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{esc(book.title)}</dc:title>'
-            f'<dc:creator>{esc(book.author)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">{time}</dcterms:created>'
+            f'<dc:creator>{esc(book.author)}</dc:creator><dc:language>{book.language}</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">{time}</dcterms:created>'
             "</cp:coreProperties>")
+    # Word has no field for the year of a book: it goes to the user's own properties.
+    year = ('<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="Year">'
+            f"<vt:lpwstr>{book.year}</vt:lpwstr></property>") if book.year else ""
+    custom = (f'{XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" '
+              f'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">{year}</Properties>')
+    parts = [("styles", "styles.xml"), ("settings", "settings.xml"), ("fontTable", "fontTable.xml"), ("footer", "footer1.xml")]
+    if book.cover:
+        parts.append(("image", "media/cover.jpg"))
     return packed([
         ("[Content_Types].xml", types),
         ("_rels/.rels", relations((f"{OFFICE}/officeDocument", "word/document.xml"), (
-            "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml"))),
-        ("docProps/core.xml", core), ("word/document.xml", document), ("word/styles.xml", styles),
+            "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml"),
+            (f"{OFFICE}/custom-properties", "docProps/custom.xml"))),
+        ("docProps/core.xml", core), ("docProps/custom.xml", custom), ("word/document.xml", document), ("word/styles.xml", styles),
         ("word/settings.xml", f"{XML}<w:settings {W}><w:embedTrueTypeFonts/></w:settings>"),
         ("word/fontTable.xml", table), ("word/footer1.xml", footer),
-        ("word/_rels/document.xml.rels", relations(*((f"{OFFICE}/{t}", f) for t, f in (
-            ("styles", "styles.xml"), ("settings", "settings.xml"), ("fontTable", "fontTable.xml"), ("footer", "footer1.xml"))))),
+        ("word/_rels/document.xml.rels", relations(*((f"{OFFICE}/{t}", f) for t, f in parts))),
+        *([("word/media/cover.jpg", book.cover)] if book.cover else []),
         ("word/_rels/fontTable.xml.rels", relations((f"{OFFICE}/font", "fonts/font1.odttf"))),
         ("word/fonts/font1.odttf", hidden_font(FONT.read_bytes(), key))])
 
@@ -180,7 +220,7 @@ def to_epub(book: Book) -> bytes:
     title = esc(book.title) or "Mon OCR"
     page = lambda name, body, more="": (
         f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"{more} '
-        f'xml:lang="{LANGUAGE}" lang="{LANGUAGE}"><head><meta charset="UTF-8"/><title>{name}</title>'
+        f'xml:lang="{book.language}" lang="{book.language}"><head><meta charset="UTF-8"/><title>{name}</title>'
         f'<link rel="stylesheet" type="text/css" href="style.css"/></head><body>{body}</body></html>')
     files, entries, number = [], [], 0
     for n, blocks in enumerate(chapters(book), 1):
@@ -206,24 +246,32 @@ def to_epub(book: Book) -> bytes:
            + "".join(f'<navPoint id="n{i}" playOrder="{i}"><navLabel><text>{name}</text></navLabel><content src="{f}"/></navPoint>'
                      for i, (f, name) in enumerate(entries, 1)) + "</navMap></ncx>")
     creator = f"<dc:creator>{esc(book.author)}</dc:creator>" if book.author else ""
+    creator += f"<dc:date>{book.year.zfill(4)}</dc:date>" if book.year else ""
+    items = refs = ""
+    if book.cover:
+        files.insert(0, ("cover.xhtml", page(title, f'<div class="cover"><img src="cover.jpg" alt="{title}"/></div>'), ""))
+        creator += '<meta name="cover" content="cover"/>'  # older readers look here, newer ones at the properties below
+        items = '<item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>'
     opf = (f'<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
-           f'unique-identifier="id" xml:lang="{LANGUAGE}"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
-           f'<dc:identifier id="id">{book_id}</dc:identifier><dc:title>{title}</dc:title><dc:language>{LANGUAGE}</dc:language>'
+           f'unique-identifier="id" xml:lang="{book.language}"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           f'<dc:identifier id="id">{book_id}</dc:identifier><dc:title>{title}</dc:title><dc:language>{book.language}</dc:language>'
            f'{creator}<meta property="dcterms:modified">{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}</meta></metadata><manifest>'
            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
            '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
            '<item id="css" href="style.css" media-type="text/css"/><item id="font" href="font.ttf" media-type="font/ttf"/>'
-           + "".join(f'<item id="t{i}" href="{f}" media-type="application/xhtml+xml"/>' for i, (f, *_) in enumerate(files))
+           + items + "".join(f'<item id="t{i}" href="{f}" media-type="application/xhtml+xml"/>' for i, (f, *_) in enumerate(files))
            + '</manifest><spine toc="ncx">' + "".join(f'<itemref idref="t{i}"/>' for i in range(len(files))) + "</spine></package>")
     css = (f'@font-face {{ font-family: "{FAMILY}"; src: url(font.ttf); }}\n'
            f'body {{ font-family: "{FAMILY}", "Padauk", serif; line-height: 1.8; }}\np {{ margin: 0 0 0.8em; }}\n'
            "h1, h2 { font-size: 1.3em; font-weight: normal; line-height: 1.7; margin: 1.2em 0 0.6em; page-break-after: avoid; }\n"
+           ".cover { text-align: center; }\n.cover img { max-width: 100%; max-height: 98vh; }\n"
            "table { border-collapse: collapse; margin: 0 0 0.8em; }\ntd { border: 1px solid #888; padding: 0.1em 0.4em; vertical-align: top; }\n")
     container = ('<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" '
                  'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" '
                  'media-type="application/oebps-package+xml"/></rootfiles></container>')
     return packed([("META-INF/container.xml", container), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", nav),
                    ("OEBPS/toc.ncx", ncx), ("OEBPS/style.css", css), ("OEBPS/font.ttf", FONT.read_bytes()),
+                   *([("OEBPS/cover.jpg", book.cover)] if book.cover else []),
                    *((f"OEBPS/{f}", data) for f, data, _ in files)], ("mimetype", "application/epub+zip"))
 
 
@@ -432,7 +480,8 @@ class Pdf:
             content = add("<< >>", "\n".join(page).encode())
             kids.append(add(f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 {A4[0]} {A4[1]}] /Contents {content} 0 R "
                             f"/Resources << /Font << {fonts} >> >> >>"))
-        objects[tree - 1] = f"<< /Type /Pages /Count {len(kids)} /Kids [{' '.join(f'{k} 0 R' for k in kids)}] >>".encode()
+        sheets = [self.cover(add, tree), *kids] if self.book.cover else kids
+        objects[tree - 1] = f"<< /Type /Pages /Count {len(sheets)} /Kids [{' '.join(f'{k} 0 R' for k in sheets)}] >>".encode()
         marks = ""
         if self.outline:
             root, first = add(""), len(objects) + 1
@@ -442,10 +491,12 @@ class Pdf:
                 add(f"<< /Title {text(name)} /Parent {root} 0 R /Dest [{kids[page]} 0 R /XYZ 0 {y:.0f} 0]{near} >>")
             objects[root - 1] = f"<< /Type /Outlines /First {first} 0 R /Last {last} 0 R /Count {len(self.outline)} >>".encode()
             marks = f" /Outlines {root} 0 R"
-        objects[catalog - 1] = (f"<< /Type /Catalog /Pages {tree} 0 R /Lang (mnw){marks} "
+        objects[catalog - 1] = (f"<< /Type /Catalog /Pages {tree} 0 R /Lang ({self.book.language}){marks} "
+                                f"/Metadata {self.about(objects)} 0 R "
                                 "/ViewerPreferences << /DisplayDocTitle true >> >>").encode()
         author = f" /Author {text(self.book.author)}" if self.book.author else ""
-        info = add(f"<< /Title {text(self.book.title)}{author} /Producer (Mon OCR) >>")
+        year = f" /Year ({self.book.year})" if self.book.year else ""
+        info = add(f"<< /Title {text(self.book.title)}{author}{year} /Producer (Mon OCR) >>")
         out, places = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"), []
         for i, data in enumerate(objects, 1):
             places.append(len(out))
@@ -454,6 +505,32 @@ class Pdf:
         out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % p for p in places)
         out += b"trailer\n<< /Size %d /Root %d 0 R /Info %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, catalog, info, start)
         return bytes(out)
+
+    def cover(self, add, tree: int) -> int:
+        """A page with only the picture, in the middle and as large as the sheet allows. It has no page number."""
+        wide, high = fitted(self.book.cover, *A4)
+        with Image.open(io.BytesIO(self.book.cover)) as im:
+            size, colors = im.size, "DeviceGray" if im.mode == "L" else "DeviceRGB"
+        # A JPEG goes into the file as it is.
+        picture = add(f"<< /Type /XObject /Subtype /Image /Width {size[0]} /Height {size[1]} /ColorSpace /{colors} "
+                      f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(self.book.cover)} >>\nstream\n".encode()
+                      + self.book.cover + b"\nendstream")
+        content = add("<< >>", f"q {wide:.2f} 0 0 {high:.2f} {(A4[0] - wide) / 2:.2f} {(A4[1] - high) / 2:.2f} cm /Cover Do Q".encode())
+        return add(f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 {A4[0]} {A4[1]}] /Contents {content} 0 R "
+                   f"/Resources << /XObject << /Cover {picture} 0 R >> >> >>")
+
+    def about(self, objects: list[bytes]) -> int:
+        """Title, author, language and year for library programs (XMP). Not compressed, so that they can find it."""
+        book, esc = self.book, lambda t: html.escape(clean(t))
+        each = lambda name, kind, value: f"<dc:{name}><rdf:{kind}><rdf:li>{value}</rdf:li></rdf:{kind}></dc:{name}>" if value else ""
+        title = f'<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{esc(book.title)}</rdf:li></rdf:Alt></dc:title>'
+        xmp = ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
+               '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
+               f'xmlns:dc="http://purl.org/dc/elements/1.1/">{title}{each("creator", "Seq", esc(book.author))}'
+               f'{each("language", "Bag", book.language)}{each("date", "Seq", book.year and book.year.zfill(4))}'
+               '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>').encode()
+        objects.append(b"<< /Type /Metadata /Subtype /XML /Length %d >>\nstream\n" % len(xmp) + xmp + b"\nendstream")
+        return len(objects)
 
     def embed(self, face: Face, add) -> int:
         """The glyphs that are used, under their own numbers."""

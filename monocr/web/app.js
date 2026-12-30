@@ -158,10 +158,10 @@ async function add(files, doc = "") {
   }
   if (result) go("setup", result.id);
 }
-function send(file, doc, progress) {
+function send(file, doc, progress, more = {}) {
   return new Promise((done, fail) => {
     const x = new XMLHttpRequest();
-    x.open("POST", "/upload" + query({ name: file.name, doc })); x.setRequestHeader("X-Mon-Feedback", "1"); x.responseType = "json";
+    x.open("POST", "/upload" + query({ name: file.name, doc, ...more })); x.setRequestHeader("X-Mon-Feedback", "1"); x.responseType = "json";
     x.upload.onprogress = e => progress(Math.round(100 * e.loaded / Math.max(1, e.total)));
     x.onload = () => x.status === 200 ? done(x.response) : fail(new Error(x.response?.error || x.status));
     x.onerror = () => fail(new Error("offline"));
@@ -779,22 +779,57 @@ async function findBox() {
 // ---------------------------------------------------------------- export
 
 const COLORS = { docx: "#1f5bb5", pdf: "#b3261e", epub: "#2d7a35", txt: "#565061" };
+/** The cover and what library programs show about a book. `values` gives what the user chose. */
+function bookFields() {
+  const old = E.doc.book, field = (name, input) => el("label", { class: "field" }, el("span", {}, name), input);
+  const title = el("input", { value: old.title, maxLength: 200 }), author = el("input", { value: old.author, maxLength: 200, placeholder: w.optional });
+  const language = el("select", {}, Object.entries(w.languages).map(([value, name]) => el("option", { value, selected: value === old.language }, `${name} (${value})`)));
+  const year = el("input", { value: old.year, maxLength: 4, pattern: "[0-9၀-၉]{1,4}", inputMode: "numeric", placeholder: w.yearHint, title: w.errors.year });
+  const first = E.doc.files[0], shown = el("div", { class: "shown" }), problem = el("p", { class: "note bad", hidden: true });
+  let cover = old.cover;
+  const file = el("input", { type: "file", accept: "image/png,image/jpeg", hidden: true, onchange: () => file.files[0] && take(file.files[0]) });
+  const pick = el("button", { type: "button", class: "btn", onclick: () => { file.value = ""; file.click(); } });
+  const choice = (value, text) => el("label", { class: "check" }, el("input", { type: "radio", name: "cover", value, onclick: e => { if (value === "own" && !E.doc.book.own) { e.preventDefault(); pick.click(); } }, onchange: () => { cover = value; show(); } }), el("span", {}, text));
+  const choices = el("div", {}, choice("first", w.coverFirst), choice("own", w.coverOwn), choice("none", w.coverNone), pick, file);
+  function show() {
+    for (const i of choices.querySelectorAll("[name=cover]")) i.checked = i.value === cover;
+    pick.textContent = E.doc.book.own ? w.coverChange : w.coverPick;
+    const src = { first: "/thumb" + query({ doc: E.doc.id, file: first.id, page: 1, turn: first.turns[1] || 0 }), own: "/cover" + query({ doc: E.doc.id, v: E.doc.book.own }) }[cover];
+    shown.replaceChildren(src ? el("img", { src, alt: w.cover }) : el("span", { class: "dim small" }, w.coverNone));
+  }
+  async function take(picture) {
+    problem.hidden = true; pick.disabled = true;
+    try {
+      const { book } = await send(picture, E.doc.id, p => { pick.textContent = `${p}%`; }, { cover: 1 });
+      E.doc.book.own = book.own; cover = "own";  // only now: E.doc can be a new object after the wait
+    }
+    catch (e) { problem.textContent = e.message === "type" ? w.coverType : explain(e); problem.hidden = false; }
+    pick.disabled = false; show();
+  }
+  show();
+  return {
+    box: el("div", { class: "book" }, el("fieldset", { class: "cover" }, el("legend", {}, w.cover), shown, choices), problem,
+      el("div", { class: "two" }, field(w.bookTitle, title), field(w.author, author), field(w.bookLanguage, language), field(w.year, year))),
+    values: () => ({ title: title.value, author: author.value, language: language.value, year: year.value, cover }),
+  };
+}
+
 async function exportBox() {
+  if (!E.doc) return;  // the page is still opening
   if (E.dirty && !await save()) return;
   await E.queue;
   const list = E.doc.list, ready = list.filter(p => p.status !== "waiting" && p.status !== "failed"), checked = ready.filter(p => p.done), waiting = list.length - ready.length;
   let kind = memory.get("format") in COLORS ? memory.get("format") : "docx";
-  const name = el("input", { value: E.doc.title, required: true, maxLength: 200, spellcheck: false, id: "filename" }), ext = el("b"), title = el("input", { value: E.doc.title, maxLength: 200 }), author = el("input", { value: E.doc.author, maxLength: 200, placeholder: w.optional });
-  const about = el("div", { class: "two" }, el("label", { class: "field" }, el("span", {}, w.bookTitle), title), el("label", { class: "field" }, el("span", {}, w.author), author));
+  const name = el("input", { value: E.doc.title, required: true, maxLength: 200, spellcheck: false, id: "filename" }), ext = el("b"), book = bookFields();
   const pages = el("input", { type: "checkbox", checked: false }), pagesText = el("span"), problem = el("p", { class: "note bad", hidden: true });
   const which = (value, text, off, on) => el("label", { class: "check" }, el("input", { type: "radio", name: "which", value, disabled: off, checked: on }), el("span", {}, text));
-  const pick = () => { ext.textContent = "." + kind; about.hidden = kind === "txt"; pagesText.textContent = kind === "txt" ? w.newPagesTxt : w.newPages; };
+  const pick = () => { ext.textContent = "." + kind; book.box.hidden = kind === "txt"; pagesText.textContent = kind === "txt" ? w.newPagesTxt : w.newPages; };
   const submit = button([icon("save"), w.save], null, "main big", { type: "submit" });
   const canPick = "showSaveFilePicker" in window, elsewhere = canPick ? button(w.saveIn, () => form.reportValidity() && make(true)) : "";
   const form = el("form", { onsubmit: e => { e.preventDefault(); make(false); } }, el("h2", {}, w.exportTitle),
     el("fieldset", { class: "formats" }, el("legend", {}, w.format), Object.entries(w.formats).map(([k, [label, why]]) => el("label", { style: {} }, el("input", { type: "radio", name: "format", value: k, checked: k === kind, onchange: () => { kind = k; pick(); } }),
       (i => (i.style.setProperty("--c", COLORS[k]), i))(el("i", {}, k.toUpperCase())), el("b", {}, label), el("small", {}, why)))),
-    el("div", { class: "field" }, el("label", { htmlFor: "filename" }, el("b", {}, w.fileName)), el("div", { class: "named" }, name, ext)), about,
+    el("div", { class: "field" }, el("label", { htmlFor: "filename" }, el("b", {}, w.fileName)), el("div", { class: "named" }, name, ext)), book.box,
     el("fieldset", { class: "which" }, el("legend", {}, w.which), which("all", w.expAll(N(ready.length)), false, true), which("done", w.expDone(N(checked.length)), !checked.length), which("this", `${w.expThis} (${pageName(entry(E.key))})`, !ready.some(p => p.key === E.key))),
     el("label", { class: "check" }, pages, pagesText),
     waiting || checked.length < ready.length ? el("div", { class: "note small" }, waiting ? el("p", {}, w.warnWaiting(N(waiting))) : "", checked.length < ready.length ? el("p", {}, w.warnCheck(N(ready.length - checked.length))) : "") : "",
@@ -812,11 +847,11 @@ async function exportBox() {
     const keys = { all: ready, done: checked, this: ready.filter(p => p.key === E.key) }[new FormData(form).get("which")].map(p => p.key);
     memory.set("format", kind); problem.hidden = true; submit.disabled = true; submit.replaceChildren(w.making);
     try {
-      const r = await call("/export", { doc: E.doc.id, format: kind, name: name.value, title: title.value, author: author.value, keys, new_pages: pages.checked });
+      const r = await call("/export", { doc: E.doc.id, format: kind, name: name.value, book: book.values(), keys, new_pages: pages.checked });
       const file = target ? target.name : decodeURIComponent(r.headers.get("X-File-Name")), missing = decodeURIComponent(r.headers.get("X-Missing") || ""), data = await r.blob();
       if (target) { const out = await target.createWritable(); await out.write(data); await out.close(); }
       else { const url = URL.createObjectURL(data), a = el("a", { href: url, download: file }); body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
-      E.doc.author = author.value;
+      Object.assign(E.doc.book, book.values());
       d.replaceChildren(el("div", { class: "stack" }, el("div", { class: "done-mark" }, icon("check")), el("h2", {}, w.made), el("p", {}, el("b", { style: { overflowWrap: "anywhere" } }, file), " ", target ? w.madeThere : w.madeWhere),
         missing ? el("p", { class: "note" }, w.missing(missing)) : "", el("div", { class: "row" }, button(w.another, () => { d.close(); exportBox(); }), button(w.close, () => d.close(), "main", { autofocus: true }))));
     } catch (e) {

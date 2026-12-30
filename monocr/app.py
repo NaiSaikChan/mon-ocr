@@ -66,6 +66,8 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
                 with self.drawing:
                     data = self.library.view_picture(self.doc(q["doc"]), q["key"])
                 self.reply(data, "image/jpeg")
+            elif url.path == "/cover":
+                self.reply((self.library.path(self.doc(q["doc"])) / "cover.jpg").read_bytes(), "image/jpeg")
             elif url.path == "/thumb":
                 with self.drawing:
                     f = self.library.thumb(self.doc(q["doc"]), q["file"], int(q["page"]), int(q.get("turn", 0)))
@@ -109,7 +111,7 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
         return {"docs": sorted(docs, key=lambda d: d["updated"], reverse=True), "engine": self.engine.status()}
 
     def upload(self, q: dict, length: int):
-        """One file. Without a document it starts a new one."""
+        """One file. Without a document it starts a new one. With `cover` it is the picture for the cover of the book."""
         name = Path(unquote(q.get("name", "")).replace("\\", "/")).name[:200] or "file"
         new = None
         with tempfile.TemporaryDirectory(dir=self.library.folder) as folder:
@@ -125,7 +127,10 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
                         fh.write(part)
                         length -= len(part)
                 doc = self.doc(q["doc"]) if q.get("doc") else (new := self.library.create())
-                self.library.add_file(doc, name, path)
+                if q.get("cover"):
+                    self.library.set_cover(doc, path)
+                else:
+                    self.library.add_file(doc, name, path)
                 self.reply(self.library.view(doc))
             except Refused:
                 self.close_connection = length > 0
@@ -179,8 +184,6 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
         if kind not in export.FORMATS:
             raise Refused("format")
         wanted = set(sent["keys"])
-        title = str(sent.get("title", "")).strip() or doc["title"]
-        author = str(sent.get("author", "")).strip()
         with self.library.lock:
             pages = self.library.pages[doc["id"]]
             keys = self.library.keys(doc)
@@ -193,11 +196,12 @@ class Handler(feedback.Handler):  # with its rule that only this computer's own 
 
             chosen = [(name(i, k), [(b["label"] in export.HEADINGS, b["text"]) for b in with_boxes(pages[k])] if pages[k]["text"] else [])
                       for i, k in enumerate(keys, 1) if k in wanted and k in pages]
-            if author != doc["author"]:
-                self.library.configure(doc, {"author": author})
-        book = export.Book(title, author, chosen, bool(sent.get("new_pages", True)))
+            about = self.library.set_about(doc, sent.get("book", {}))
+        book = export.Book(about["title"], about["author"], chosen, bool(sent.get("new_pages", True)), about["language"], about["year"])
         if not book.full_pages():
             raise Refused("no-text")
+        if kind != "txt":
+            book.cover = self.library.cover(doc)
         data, missing = export.write(book, kind)
         self.send_response(200)
         self.send_header("Content-Type", export.FORMATS[kind][0])

@@ -239,6 +239,40 @@ class AppTest(unittest.TestCase):
         self.assertEqual(size("f1-0004"), (2400, 2688))
         self.assertEqual(self.library.page(doc, "f1-0002")["text"], "က")
 
+    def test_cover_and_details_of_the_book(self):
+        doc = self.library.create()
+        self.add(doc, "a.png", picture("red"))
+        self.add(doc, "b.png", picture("blue"))
+        color = lambda data: Image.open(io.BytesIO(data)).getpixel((5, 5))
+        doc.pop("book", None)  # a document from before there were covers
+        self.assertEqual(self.library.about(doc), {"title": "a", "author": "", "language": "mnw", "year": "", "cover": "first", "own": ""})
+        self.assertGreater(color(self.library.cover(doc))[0], 200)
+        with self.assertRaises(ValueError):
+            self.library.set_about(doc, {"cover": "own"})  # there is no picture yet
+        with self.assertRaises(Refused):
+            self.library.set_about(doc, {"year": "about 1990"})
+
+        sent = self.root / "sent"
+        sent.write_bytes(picture("green", (3000, 6000)))
+        self.library.set_cover(doc, sent)
+        self.library.set_about(doc, {"title": "လိက် မန်", "author": " Saik ", "language": "en", "year": "၂၀၁၅"})
+        again = Library(self.root)
+        about = again.about(again.get(doc["id"]))
+        self.assertTrue(about.pop("own"))
+        self.assertEqual(about, {"title": "လိက် မန်", "author": "Saik", "language": "en", "year": "2015", "cover": "own"})
+        self.assertGreater(color(again.cover(doc))[1], 100)
+        self.assertEqual(Image.open(io.BytesIO(again.cover(doc))).size, (1280, 2560))
+        sent.write_bytes(b"text")
+        with self.assertRaises(Refused):
+            self.library.set_cover(doc, sent)
+        self.library.set_about(doc, {"cover": "none"})
+        self.assertEqual(self.library.cover(doc), b"")
+
+    def test_the_first_page_is_the_cover_also_when_it_is_not_read_and_when_it_is_turned(self):
+        doc = self.document("a.png")
+        self.library.configure(doc, {"files": [{"id": "f1", "chosen": "1", "turns": {"1": 90}}]})
+        self.assertEqual(Image.open(io.BytesIO(self.library.cover(doc))).size, (420, 300))
+
     def test_browser_requests(self):
         self.engine.start()
         server = app.serve(self.library, self.engine, 0)
@@ -265,7 +299,15 @@ class AppTest(unittest.TestCase):
         sent = {"doc": doc["id"], "format": "txt", "name": "က/ခ", "keys": ["f1-0001"], "new_pages": False}
         data, headers = ask("/export", sent)
         self.assertEqual((data.decode().strip(), unquote(headers["X-File-Name"])), (TEXT, "က ခ.txt"))
+        cover = json.loads(ask(f"/upload?cover=1&name=c.png&doc={doc['id']}", picture("blue"))[0])
+        self.assertEqual((cover["book"]["cover"], len(cover["files"])), ("own", 1))
+        self.assertTrue(ask(f"/cover?doc={doc['id']}")[0].startswith(b"\xff\xd8"))
+        data, _ = ask("/export", {**sent, "format": "epub", "book": {"title": "က", "year": "၁၉၉၀"}})
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertIn("OEBPS/cover.jpg", z.namelist())
+            self.assertIn("<dc:date>1990</dc:date>", z.read("OEBPS/content.opf").decode())
         for path, body, headers, status in [
+                ("/export", {**sent, "book": {"year": "x"}}, {"X-Mon-Feedback": "1"}, 400),
                 ("/start", {"doc": doc["id"]}, {}, 403), ("/", None, {"Host": "evil.example"}, 403),
                 (f"/image?doc={doc['id']}&key=../document", None, {}, 404), ("/thumb?doc=../x&file=f1&page=1", None, {}, 404),
                 ("/export", {**sent, "keys": []}, {"X-Mon-Feedback": "1"}, 400), ("/nothing", {"doc": doc["id"]}, {"X-Mon-Feedback": "1"}, 404),
@@ -291,6 +333,24 @@ class ExportTest(unittest.TestCase):
                 self.assertIn("ခေါင်း &amp; &lt;b&gt;", z.read(text_file).decode())
         self.assertEqual(z.infolist()[0].filename, "mimetype")
         self.assertEqual(z.infolist()[0].compress_type, zipfile.ZIP_STORED)
+
+    def test_cover_and_details_are_in_every_file(self):
+        book = export.Book("မန် & 1", "Saik <a>", self.book.pages, language="my", year="2015", cover=picture(kind="JPEG"))
+        files = {k: export.write(book, k)[0] for k in ("docx", "epub", "pdf")}
+        for kind, about, image in (("docx", ("docProps/core.xml", "docProps/custom.xml", "word/document.xml"), "word/media/cover.jpg"),
+                                   ("epub", ("OEBPS/content.opf", "OEBPS/cover.xhtml"), "OEBPS/cover.jpg")):
+            with zipfile.ZipFile(io.BytesIO(files[kind])) as z:
+                texts = "".join(z.read(n).decode() for n in about)
+                for n in about:
+                    xml.dom.minidom.parseString(z.read(n))
+                self.assertEqual(z.read(image), book.cover)
+            for part in ("မန် &amp; 1", "Saik &lt;a&gt;", "<dc:language>my</dc:language>", "2015"):
+                self.assertIn(part, texts, kind)
+        self.assertIn(book.cover, files["pdf"])
+        for part in ("<rdf:li>my</rdf:li>", "<rdf:li>2015</rdf:li>", "/Lang (my)", "Saik &lt;a&gt;", "/Count 3"):
+            self.assertIn(part.encode(), files["pdf"])
+        self.assertNotIn(b"/Cover", export.write(self.book, "pdf")[0])
+        self.assertEqual(export.write(book, "txt"), export.write(self.book, "txt"))
 
     def test_tables_stay_tables(self):
         text = "| က | ခ & <i> |\n| ဂ |  |\n| ဃ | " + "ပ္ဍဲကြဴနူဂှ် " * 60 + "|"
