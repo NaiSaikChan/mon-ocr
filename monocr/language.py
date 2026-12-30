@@ -29,7 +29,11 @@ def to_burmese(word: str) -> str:
 
 @cache
 def table() -> dict[str, float]:
-    return json.loads(Path(__file__).with_name("syllables.json").read_text(encoding="utf-8"))
+    from .text import ordered
+    out: dict[str, float] = {}  # many people type the asat too early, so the file has some syllables twice
+    for syllable, value in json.loads(Path(__file__).with_name("syllables.json").read_text(encoding="utf-8")).items():
+        out[ordered(syllable)] = max(out.get(ordered(syllable), 0.0), value, key=abs)
+    return out
 
 
 def evidence(word: str) -> float:

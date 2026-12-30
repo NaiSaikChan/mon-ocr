@@ -29,7 +29,8 @@ class PageTest(unittest.TestCase):
     def test_standalone_reader_follows_the_same_rules(self):
         from mon_ocr import plain_page
         for t in ("<p>မၚ်းသည်(verb)ဂှ်<br>ဗီုရုပ်PHOTOဒး</p><p>ဍုၚ်မန် ၁(က)။</p>", "<p>ကဲာB2ဂှ်</p>",
-                  "<p>က</p><table><tr><td>မန်<td>Mon<tr><td><td>a|b</table><p>ခ</p>", "<table><tr><td>က<td>ခ"):
+                  "<p>က</p><table><tr><td>မန်<td>Mon<tr><td><td>a|b</table><p>ခ</p>", "<table><tr><td>က<td>ခ",
+                  "<p>စ\u103e\u103a\u1031\u102c ရ\u103e\u103a\u1031 ရ\u103e\u1031\u103a ပ\u1031\u103e\u102c\u103a</p>"):
             self.assertEqual(plain_page(t), to_text(t))
 
     def test_a_page_that_repeats_is_read_again_in_two_halves(self):

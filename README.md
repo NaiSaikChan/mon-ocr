@@ -257,6 +257,7 @@ You cannot reproduce the published model exactly from this repository. Versions 
 - `င` is mostly written as `ၚ`, because fonts draw `င်` and `ၚ်` the same. With a tone mark (`င့်`, `င်း`) the word is Burmese, so there it is always `င`.
 - In words that are clearly Burmese, Mon letters become the Burmese ones: `သၚ်တို့` → `သင်တို့`, `ပြုလီုသဖြင့်` → `ပြုလိုသဖြင့်`. Each word is judged by how often its syllables are found in Mon and in Burmese text, together with its neighbours. A single unclear word stays as it was read. `mon_ocr.py` does not have this rule.
 - A space is added where Mon or Burmese letters touch a bracket or an English word: `မန်(Mon)ဂှ်` becomes `မန် (Mon) ဂှ်`.
+- The marks of a syllable have one order: `စှော်` is စ ှ ေ ာ ်, with the asat last, and `ရှ်ေ` is ရ ှ ် ေ, with the asat before the `ေ`, because there is no `ာ`. Pages that `./mon app` read before are changed when they are opened.
 - Look-alikes `ဝ` (letter) and `၀` (digit) are chosen from their neighbours.
 - Line breaks inside a paragraph are mostly not kept.
 

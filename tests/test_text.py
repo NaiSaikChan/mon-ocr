@@ -17,6 +17,11 @@ class TextTest(unittest.TestCase):
         self.assertEqual(normalize("ဒ်ှ"), "ဒှ်")
         self.assertEqual(normalize("ဂှ််"), "ဂှ်")
 
+    def test_marks_of_a_syllable_have_one_order(self):
+        for read, right in (("\u1005\u103e\u103a\u1031\u102c", "\u1005\u103e\u1031\u102c\u103a"), ("\u1015\u1031\u103e\u102c\u103a", "\u1015\u103e\u1031\u102c\u103a"),
+                            ("\u101b\u103e\u1031\u103a", "\u101b\u103e\u103a\u1031"), ("\u101b\u103e\u103a\u1031", "\u101b\u103e\u103a\u1031"), ("\u1000\u103a\u103b\u102c\u1038", "\u1000\u103a\u103b\u102c\u1038")):
+            self.assertEqual(normalize(read), right)
+
     def test_final_nga_with_a_tone_mark_is_burmese(self):
         for wrong, right in {"မၚ်းသည်": "မင်းသည်", "ခွၚ့်": "ခွင့်", "ခွၚ့်": "ခွင့်", "ကျောၚ်း": "ကျောင်း"}.items():
             self.assertEqual(normalize(wrong), normalize(right))

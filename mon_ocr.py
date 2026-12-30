@@ -69,6 +69,10 @@ def tidy(text):
     """Spelling rules that do not depend on the picture. The same as in monocr/text.py."""
     # One order for marks that look the same in either order, and a plain hyphen.
     text = text.replace("\u1032\u102b", "\u102b\u1032").replace("\u1032\u102c", "\u102c\u1032").replace("\u2212", "-")
+    # The asat comes last in a syllable with E and AA, and before the E when there is no AA.
+    text = re.sub("\u1031([\u103b-\u103e\u105e-\u1060]+)", "\\1\u1031", text)
+    text = re.sub("\u103a\u1031([\u102b\u102c])|\u1031\u103a([\u102b\u102c])", lambda m: "\u1031" + (m[1] or m[2]) + "\u103a", text)
+    text = text.replace("\u1031\u103a", "\u103a\u1031")
     # A final NGA with a tone mark is Burmese: the Mon letter looks the same there but never has one.
     text = re.sub("\u105a(?=\u1037\u103a|\u103a[\u1037\u1038])", "\u1004", text)
     # One space between Mon or Burmese letters and a bracket or an English word that touches them.

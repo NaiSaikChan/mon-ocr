@@ -32,7 +32,7 @@ from .config import ROOT, write_json
 from .export import LANGUAGES
 from .feedback import paragraphs, place, with_boxes, without_text
 from .render_page import MAX_UP, PAGE_PX
-from .text import plain, replace_styled
+from .text import ordered, plain, replace_styled
 
 FOLDER = ROOT / "library"
 TURNS = (0, 90, 180, 270)
@@ -50,6 +50,11 @@ class Refused(ValueError):
 
 def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def typed(text: str) -> str:
+    """What the user types, with the marks of each syllable in one order."""
+    return ordered(unicodedata.normalize("NFC", text))
 
 
 def plain_digits(text: str) -> str:
@@ -82,6 +87,8 @@ class Library:
             try:
                 doc = json.loads(f.read_text(encoding="utf-8"))
                 pages = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (f.parent / "pages").glob("*.json")}
+                for page in pages.values():  # pages that were read before this rule was known
+                    page |= {name: ordered(page[name]) for name in ("read", "text") if page.get(name)}
             except ValueError as e:
                 print(f"⚠️  {f}: cannot be read ({e})")
                 continue
@@ -291,13 +298,13 @@ class Library:
             self.write_page(doc, k)
 
     def save(self, doc: dict, k: str, blocks: list[dict], done: bool, cleared: bool = False):
-        """The user's text. It is kept as typed: the spelling rules were applied when the page was read.
+        """The user's text. It is kept as typed, except for the order of the marks: the spelling rules were applied when the page was read.
         `cleared`: the user removed all blocks, so those that the model finds are not offered any more."""
         with self.lock:
             page = self.page(doc, k)
             if page.get("again"):
                 raise Refused("reading")
-            parts = [(t, place(b)) for b in blocks for t in paragraphs(unicodedata.normalize("NFC", str(b["text"])))]
+            parts = [(t, place(b)) for b in blocks for t in paragraphs(typed(str(b["text"])))]
             page |= {"text": "\n\n".join(t for t, _ in parts), "places": [p for _, p in parts], "done": done, "cleared": cleared}
             self.write_page(doc, k)
             doc["updated"] = now()
@@ -332,7 +339,7 @@ class Library:
 
     def find(self, doc: dict, what: str) -> list[dict]:
         """[{"key", "count", "around"}] of the pages that have this text."""
-        what, out = unicodedata.normalize("NFC", what), []
+        what, out = typed(what), []
         for k in self.keys(doc) if what else []:
             text = plain(self.pages[doc["id"]].get(k, {}).get("text", ""))
             if n := text.count(what):
@@ -342,7 +349,7 @@ class Library:
         return out
 
     def replace(self, doc: dict, what: str, by: str) -> int:
-        what, by = unicodedata.normalize("NFC", what), unicodedata.normalize("NFC", by)
+        what, by = typed(what), typed(by)
         if "\n" in what + by:
             raise Refused("one-line")
         with self.lock:

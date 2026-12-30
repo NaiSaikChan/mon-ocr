@@ -203,6 +203,21 @@ class AppTest(unittest.TestCase):
         self.library.undo_replace(doc)
         self.assertEqual(len(self.library.find(doc, "ဂှ်")), 2)
 
+    def test_the_marks_of_a_syllable_have_one_order(self):
+        wrong, right = "\u1005\u103e\u103a\u1031\u102c", "\u1005\u103e\u1031\u102c\u103a"
+        doc = self.document("a.png")
+        self.read(doc)
+        file = next(self.root.glob("*/pages/f1-0001.json"))
+        file.write_text(file.read_text(encoding="utf-8").replace("ဂှ်", wrong), encoding="utf-8")  # as an older version kept it
+        library = Library(self.root)
+        doc = library.docs[doc["id"]]
+        self.assertIn(right, library.page_view(doc, "f1-0001")["blocks"][0]["text"])
+        self.assertEqual([h["count"] for h in library.find(doc, wrong)], [2])
+        page = library.page_view(doc, "f1-0001")
+        page["blocks"][1]["text"] = wrong
+        library.save(doc, "f1-0001", page["blocks"], False)
+        self.assertEqual(library.page_view(doc, "f1-0001")["blocks"][1]["text"], right)
+
     def test_find_and_replace_in_bold_text(self):
         doc = self.document("a.png")
         self.read(doc)

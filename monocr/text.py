@@ -57,6 +57,7 @@ def normalize(text: str) -> str:
     text = text.replace("ဦ", "ဦ")
     # Medial ha is stored before asat (U+103E, then U+103A); NFC does not reorder these two.
     text = text.replace("်ှ", "ှ်")
+    text = ordered(text)
     # The same mark typed twice in a row is always a typing error.
     text = _DOUBLE_MARK.sub(r"\1", text)
     # Markdown bold/italic markers left over from copied documents.
@@ -67,6 +68,18 @@ def normalize(text: str) -> str:
     text = spacing(burmese_letters(burmese_nga(text)))
     text = _SPACES.sub(" ", text)
     return text.strip()
+
+
+def ordered(text: str) -> str:
+    """The marks of a syllable in the order that fonts expect.
+
+    The asat comes last when there is an AA (စှော်), and before the E when there is none (ရှ်ေ): after a bare E,
+    Pyidaungsu and Padauk draw a dotted circle.
+    """
+    text = re.sub("\u1031([\u103b-\u103e\u105e-\u1060]+)", "\\1\u1031", text)
+    text = re.sub("\u103a\u1031([\u102b\u102c])", "\u1031\\1\u103a", text)
+    text = re.sub("\u1031\u103a([\u102b\u102c])", "\u1031\\1\u103a", text)
+    return text.replace("\u1031\u103a", "\u103a\u1031")
 
 
 def tidy(text: str) -> str:
