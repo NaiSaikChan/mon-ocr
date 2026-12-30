@@ -2,7 +2,7 @@
 
 import unittest
 
-from monocr.text import has_mon_specific, html_tables, normalize, syllables, table_html, table_rows, table_text
+from monocr.text import has_mon_specific, html_tables, marked, normalize, plain, styled, syllables, table_html, table_rows, table_text
 
 
 class TextTest(unittest.TestCase):
@@ -45,6 +45,12 @@ class TextTest(unittest.TestCase):
         for t in ("အခိၚ်ဂှ်ဒှ်အာယုက်ကီုရ", "ဗုဒ္ဓ", "လောကုတ္တဵု"):
             self.assertEqual("".join(syllables(t)), t)
         self.assertEqual(syllables("အခိၚ်ဂှ်"), ["အ", "ခိၚ်", "ဂှ်"])
+
+    def test_bold_and_italic(self):
+        text = "a <b>က</b><b><i>ခ</i></b> <i>ဂ</i>\n<b> 1 < 2"
+        self.assertEqual(styled(text)[:4], [(False, False, "a "), (True, False, "က"), (True, True, "ခ"), (False, False, " ")])
+        self.assertEqual((marked(styled(text)), plain(text)), (text, "a ကခ ဂ\n<b> 1 < 2"))
+        self.assertEqual(marked([(True, False, " a\nb "), (True, False, "c | d")]), " <b>a</b>\n<b>b c</b> | <b>d</b>")
 
     def test_tables(self):
         rows = [["က", "ခ <b>"], ["", "a & b"]]

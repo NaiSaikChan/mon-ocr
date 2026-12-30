@@ -16,11 +16,12 @@ import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import lru_cache
+from itertools import groupby
 
 from PIL import Image
 
 from .config import INPUT
-from .text import syllables, table_rows
+from .text import plain, styled, syllables, table_rows
 
 FONT = INPUT / "fonts" / "Pyidaungsu-2.5_Regular.ttf"
 SPARE_FONT = INPUT / "fonts" / "Padauk-Regular.ttf"  # for the few characters that the first one lacks
@@ -67,7 +68,7 @@ def file_name(name: str, ext: str) -> str:
 # --------------------------------------------------------------------------- plain text
 
 def to_txt(book: Book) -> bytes:
-    pages = ["\n\n".join(t for _, t in blocks) for _, blocks in book.full_pages()]
+    pages = ["\n\n".join(plain(t) for _, t in blocks) for _, blocks in book.full_pages()]
     if book.new_pages:
         pages = [f"[{name}]\n\n{text}" for (name, _), text in zip(book.full_pages(), pages)]
     return (("\n\n\n" if book.new_pages else "\n\n").join(pages) + "\n").encode()
@@ -87,13 +88,23 @@ def hidden_font(data: bytes, key: uuid.UUID) -> bytes:
     return bytes(b ^ k[i % 16] for i, b in enumerate(data[:32])) + data[32:]
 
 
+def word_runs(text: str, esc) -> str:
+    """The text with its line breaks, bold and italic. Mon letters look at the settings that end in Cs."""
+    out = []
+    for bold, italic, piece in styled(text):
+        look = "<w:b/><w:bCs/>" * bold + "<w:i/><w:iCs/>" * italic
+        lines = "<w:br/>".join(f'<w:t xml:space="preserve">{esc(l)}</w:t>' if l else "" for l in piece.split("\n"))
+        out.append(f"<w:r>{f'<w:rPr>{look}</w:rPr>' if look else ''}{lines}</w:r>")
+    return "".join(out)
+
+
 def word_table(rows: list[list[str]], esc) -> str:
     """A table with lines. The empty paragraph after it keeps two tables apart."""
     wide = 9298 // len(rows[0])  # the width between the margins, in twentieths of a point
     lines = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="808080"/>'
                     for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
     cell = lambda t: (f'<w:tc><w:tcPr><w:tcW w:w="{wide}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'
-                      f'<w:r><w:t xml:space="preserve">{esc(t)}</w:t></w:r></w:p></w:tc>')
+                      f"{word_runs(t, esc)}</w:p></w:tc>")
     return (f'<w:tbl><w:tblPr><w:tblW w:w="{wide * len(rows[0])}" w:type="dxa"/><w:tblBorders>{lines}</w:tblBorders></w:tblPr><w:tblGrid>'
             + f'<w:gridCol w:w="{wide}"/>' * len(rows[0]) + "</w:tblGrid>"
             + "".join(f'<w:tr><w:trPr><w:cantSplit/></w:trPr>{"".join(map(cell, r))}</w:tr>' for r in rows) + "</w:tbl><w:p/>")
@@ -126,8 +137,7 @@ def to_docx(book: Book) -> bytes:
             if rows := table_rows(text):
                 body.append((f"<w:p><w:pPr>{new}</w:pPr></w:p>" if new else "") + word_table(rows, esc))
                 continue
-            runs = "<w:br/>".join(f'<w:t xml:space="preserve">{esc(line)}</w:t>' for line in text.split("\n"))
-            body.append(f"<w:p><w:pPr>{style}{new}</w:pPr><w:r>{runs}</w:r></w:p>")
+            body.append(f"<w:p><w:pPr>{style}{new}</w:pPr>{word_runs(text, esc)}</w:p>")
     document = (f'{XML}<w:document {W}><w:body>{"".join(body)}<w:sectPr><w:footerReference w:type="default" r:id="rId4"/>'
                 '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1304" w:right="1304" w:bottom="1304" w:left="1304" '
                 'w:header="708" w:footer="708" w:gutter="0"/>' + ('<w:pgNumType w:start="0"/><w:titlePg/>' if book.cover else "")  # no number on it
@@ -217,6 +227,7 @@ def chapters(book: Book) -> list[list[tuple[str, bool, str]]]:
 
 def to_epub(book: Book) -> bytes:
     esc = lambda t: html.escape(clean(t), quote=True)
+    look = lambda text: "".join("<b>" * b + "<i>" * i + esc(t).replace("\n", "<br/>") + "</i>" * i + "</b>" * b for b, i, t in styled(text))
     title = esc(book.title) or "Mon OCR"
     page = lambda name, body, more="": (
         f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"{more} '
@@ -227,12 +238,12 @@ def to_epub(book: Book) -> bytes:
         body = []
         for name, heading, text in blocks:
             if rows := table_rows(text):
-                body.append("<table>" + "".join(f"<tr>{''.join(f'<td>{esc(c)}</td>' for c in r)}</tr>" for r in rows) + "</table>")
+                body.append("<table>" + "".join(f"<tr>{''.join(f'<td>{look(c)}</td>' for c in r)}</tr>" for r in rows) + "</table>")
                 continue
-            lines = "<br/>".join(esc(l) for l in text.split("\n"))
+            lines = look(text)
             if heading:
                 number += 1
-                entries.append((f"text{n:04d}.xhtml#h{number}", esc(" ".join(text.split()))))
+                entries.append((f"text{n:04d}.xhtml#h{number}", esc(" ".join(plain(text).split()))))
             body.append(f'<h2 id="h{number}">{lines}</h2>' if heading else f"<p>{lines}</p>")
         files.append((f"text{n:04d}.xhtml", page(title, "\n".join(body)), esc(blocks[0][0])))
     if not entries:  # no headings: the pages are the contents
@@ -284,6 +295,7 @@ LEADING = 1.95  # Mon letters have signs above and stacked letters below
 PAD = 4.0  # white around the text in a cell of a table
 CLOSING = "၊။,.!?:;)]}”’\"'"
 OPENING = "([{“‘"
+BOLD, SLANT = 0.035, 0.2  # the fonts have no bold and italic Mon letters: a line around each letter, and leaning letters
 
 
 class Face:
@@ -370,15 +382,29 @@ class Pdf:
             used += w
         return out + ["".join(line).strip()]
 
+    def styled_lines(self, text: str, size: float, room: float) -> list[list[tuple[bool, bool, str]]]:
+        """The lines of a paragraph, as pieces that are bold or italic."""
+        letters, whole, out, at = [p[:2] for p in styled(clean(text)) for _ in p[2]], plain(clean(text)), [], 0
+        for line in (l for part in whole.split("\n") for l in self.lines(part, size, room)):
+            at = whole.index(line, at)
+            out.append([])
+            for look, group in groupby(range(at, at + len(line)), key=letters.__getitem__):
+                group = list(group)
+                out[-1].append((*look, whole[group[0]:group[-1] + 1]))
+            at += len(line)
+        return out
+
     def new_page(self):
         self.pages.append([])
         self.y = A4[1] - MARGIN
 
-    def draw(self, text: str, x: float, y: float, size: float):
-        actual = ("\ufeff" + text).encode("utf-16-be").hex()  # copying and searching give the real letters, in order
+    def draw(self, line: list[tuple[bool, bool, str]], x: float, y: float, size: float):
+        actual = ("\ufeff" + "".join(t for *_, t in line)).encode("utf-16-be").hex()  # copying and searching give the real letters, in order
         out = [f"/Span <</ActualText <{actual}>>> BDC BT"]
-        for face, t in self.runs(text):
-            out.append(f"/{face.name} {size:g} Tf 1 0 0 1 {x:.2f} {y:.2f} Tm")
+        for bold, italic, face, t in ((b, i, *run) for b, i, piece in line for run in self.runs(piece)):
+            out.append(f"/{face.name} {size:g} Tf 1 0 {SLANT if italic else 0:g} 1 {x:.2f} {y:.2f} Tm")
+            if bold:
+                out.append(f"2 Tr {BOLD * size:.2f} w 0 G")
             pen = at = rise = 0
             array: list[str] = []
             for glyph, advance, dx, dy in face.shape(t):
@@ -393,13 +419,13 @@ class Pdf:
                 array.append(f"<{glyph:04x}>")
                 at = pen + dx + face.advance[glyph]
                 pen += advance
-            out.append(f"[{''.join(array)}] TJ" + (" 0 Ts" if rise else ""))
+            out.append(f"[{''.join(array)}] TJ" + (" 0 Ts" if rise else "") + (" 0 Tr" if bold else ""))
             x += pen * size / face.em
         self.pages[-1].append("\n".join(out) + "\nET EMC")
 
     def columns(self, rows: list[list[str]], room: float) -> list[float]:
         """Width of each column: narrow ones get what they need, and the wide ones share the rest."""
-        need = [max(self.width(r[i], SIZE) for r in rows) + 2 * PAD + 1 for i in range(len(rows[0]))]
+        need = [max(self.width(plain(clean(r[i])), SIZE) for r in rows) + 2 * PAD + 1 for i in range(len(rows[0]))]
         out, wide = [0.0] * len(need), set(range(len(need)))
         while wide:
             share = (room - sum(out)) / len(wide)
@@ -414,7 +440,7 @@ class Pdf:
         widths, step = self.columns(rows, room), SIZE * LEADING
         most = int((A4[1] - 2 * MARGIN - 2 * PAD) // step)
         for r in rows:
-            cells = [self.lines(clean(c), SIZE, w - 2 * PAD) for c, w in zip(r, widths)]
+            cells = [self.styled_lines(c, SIZE, w - 2 * PAD) for c, w in zip(r, widths)]
             for at in range(0, max(map(len, cells)), most):
                 part = [c[at:at + most] for c in cells]
                 high = step * max(map(len, part)) + 2 * PAD
@@ -439,7 +465,7 @@ class Pdf:
                     self.table(rows, room)
                     continue
                 size = HEADING_SIZE if heading else SIZE
-                lines = [l for part in clean(text).split("\n") for l in self.lines(part, size, room)]
+                lines = self.styled_lines(text, size, room)
                 step, top = size * LEADING, self.y > A4[1] - MARGIN - 1
                 if heading:
                     self.y -= 0 if top else 8
@@ -449,7 +475,7 @@ class Pdf:
                     if self.y - step < MARGIN:
                         self.new_page()
                     if heading and not i:
-                        self.outline.append((" ".join(text.split()), len(self.pages) - 1, self.y))
+                        self.outline.append((" ".join(plain(text).split()), len(self.pages) - 1, self.y))
                     self.draw(line, MARGIN, self.y - size * 1.25, size)
                     self.y -= step
                 self.y -= 7
@@ -458,7 +484,7 @@ class Pdf:
         count = len(self.pages)
         for i in range(count):
             self.pages.append(self.pages.pop(0))  # draw() writes on the last page
-            self.draw(str(i + 1), A4[0] / 2 - self.width(str(i + 1), 9) / 2, 32, 9)
+            self.draw([(False, False, str(i + 1))], A4[0] / 2 - self.width(str(i + 1), 9) / 2, 32, 9)
         return self.file()
 
     def file(self) -> bytes:

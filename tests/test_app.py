@@ -203,6 +203,15 @@ class AppTest(unittest.TestCase):
         self.library.undo_replace(doc)
         self.assertEqual(len(self.library.find(doc, "ဂှ်")), 2)
 
+    def test_find_and_replace_in_bold_text(self):
+        doc = self.document("a.png")
+        self.read(doc)
+        self.library.save(doc, "f1-0001", [{"text": "က <b>and, b</b>ut <i>or</i>", "label": "Text", "boxes": []}], False)
+        self.assertEqual(self.library.find(doc, "b>"), [])
+        self.assertEqual(self.library.find(doc, "but o")[0]["around"], ["က and, ", "but o", "r"])
+        self.assertEqual(self.library.replace(doc, "but", "yet"), 1)
+        self.assertEqual(self.library.page_view(doc, "f1-0001")["blocks"][0]["text"], "က <b>and, yet</b> <i>or</i>")
+
     def test_files_are_known_by_their_content(self):
         doc = self.library.create()
         for name, data, code in (("a.pdf", b"text", "type"), ("a.png", b"\x89PNG\r\n\x1a\nxx", "damaged"), ("a.gif", picture(kind="GIF"), "type")):
@@ -367,6 +376,28 @@ class ExportTest(unittest.TestCase):
         self.assertLess(pdf.columns(rows, 400)[0], 40)
         self.assertEqual(pdf.columns([["က", "ခ"]], 400), [pdf.width(t, export.SIZE) + 2 * export.PAD + 1 for t in "ကခ"])
         self.assertGreaterEqual(len(pdf.pages) if pdf.write() else 0, 2)
+
+    def test_bold_and_italic(self):
+        text = "က <b>and,</b> <b><i>ပ္ဍဲ</i></b>\n<i>or</i> 1 <b> 2"
+        table = "| <b>ဂ</b> | ဃ |"
+        book = export.Book("t", "", [("1", [(True, "<i>ခ</i> ဂ"), (False, text), (False, table)])])
+        self.assertEqual(export.write(book, "txt")[0].decode(), "[1]\n\nခ ဂ\n\nက and, ပ္ဍဲ\nor 1 <b> 2\n\n| ဂ | ဃ |\n")
+        part = lambda kind, file: zipfile.ZipFile(io.BytesIO(export.write(book, kind)[0])).read(file).decode()
+        word, page = part("docx", "word/document.xml"), part("epub", "OEBPS/text0001.xhtml")
+        xml.dom.minidom.parseString(word)
+        xml.dom.minidom.parseString(page)
+        self.assertEqual((word.count("<w:b/><w:bCs/>"), word.count("<w:i/><w:iCs/>"), word.count("<w:br/>")), (3, 3, 1))
+        self.assertIn("<b>and,</b> <b><i>ပ္ဍဲ</i></b><br/><i>or</i> 1 &lt;b&gt; 2", page)
+        self.assertIn("<td><b>ဂ</b></td>", page)
+        self.assertIn(">ခ ဂ</a>", part("epub", "OEBPS/nav.xhtml"))
+        pdf = export.Pdf(book)
+        pdf.write()
+        drawn = "\n".join(pdf.pages[0])
+        self.assertEqual((drawn.count("2 Tr"), drawn.count(" 0 Tr"), drawn.count("1 0 0.2 1")), (3, 3, 3))
+        self.assertEqual(pdf.outline[0][0], "ခ ဂ")
+        lines = pdf.styled_lines("<b>" + "ပ္ဍဲကြဴနူဂှ် " * 40 + "</b>x\n\nx", 12, 300)
+        self.assertTrue(all(b for l in lines[:-3] for b, _, _ in l))
+        self.assertEqual(lines[-2:], [[], [(False, False, "x")]])
 
     def test_the_font_in_word_can_be_restored(self):
         import uuid

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from itertools import groupby
 
 from .language import burmese_letters
 
@@ -99,6 +100,47 @@ def spacing(text: str) -> str:
 def clean_text(text: str) -> str:
     """The rules above for a text of many lines, with one blank line between paragraphs."""
     return re.sub(r"\n{3,}", "\n\n", "\n".join(normalize(l) for l in tidy(text).splitlines())).strip()
+
+
+# --------------------------------------------------------------------------- bold and italic
+# In a document of `./mon app`, `<b>text</b>`, `<i>text</i>` and `<b><i>text</i></b>` are bold and italic text. The marks never
+# contain each other in another way, a line break or a `|`. Anything else that looks like a tag is ordinary text.
+
+_STYLED = re.compile(r"<b><i>([^\n|]+?)</i></b>|<b>([^\n|]+?)</b>|<i>([^\n|]+?)</i>")
+
+
+def styled(text: str) -> list[tuple[bool, bool, str]]:
+    """Pieces of a text: (bold, italic, letters)."""
+    out, at = [], 0
+    for m in _STYLED.finditer(text):
+        out += [(False, False, text[at:m.start()]), (m.lastindex != 3, m.lastindex != 2, m[m.lastindex])]
+        at = m.end()
+    return [p for p in out + [(False, False, text[at:])] if p[2]]
+
+
+def plain(text: str) -> str:
+    """Without the marks for bold and italic."""
+    return "".join(t for *_, t in styled(text))
+
+
+def marked(letters: list[tuple[bool, bool, str]]) -> str:
+    """The opposite of styled(). Spaces at the ends of a bold or italic piece stay outside. `markup` in web/app.js does the same."""
+    out = []
+    for (bold, italic), group in groupby(letters, key=lambda p: p[:2]):
+        a, b = "<b>" * bold + "<i>" * italic, "</i>" * italic + "</b>" * bold
+        wrap = lambda m: f"{m[1]}{a}{m[2]}{b}{m[3]}" if m[2] else m[0]
+        out.append(re.sub(r"[^\n|]+", lambda m: re.sub(r"^(\s*)(.*?)(\s*)$", wrap, m[0], count=1), "".join(t for *_, t in group)))
+    return "".join(out)
+
+
+def replace_styled(text: str, what: str, by: str) -> str:
+    """str.replace() that finds `what` also when a part of it is bold or italic. The new text looks like the first letter of the old."""
+    letters = [(b, i, c) for b, i, t in styled(text) for c in t]
+    whole, out, at = "".join(c for *_, c in letters), [], 0
+    while (i := whole.find(what, at)) >= 0:
+        out += [*letters[at:i], (*letters[i][:2], by)]
+        at = i + len(what)
+    return marked(out + letters[at:]) if at else text
 
 
 # --------------------------------------------------------------------------- tables

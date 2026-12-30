@@ -88,6 +88,7 @@ bash setup.sh      # once, on a Mac with Apple Silicon
 2. **Choose pages.** All pages of a PDF, or some of them: click the small pictures or write `1-10, 15`. Turn pages that lie sideways. You can add more pages later without losing the ones that are done.
 3. **Check and correct.** The first pages are ready while the rest is still being read. A paragraph and its place in the picture are marked in the same color. Everything is saved while you type, and can be undone. *Find and replace* corrects a mistake on all pages at once. Pages where text may be missing or repeated are marked.
    If the blocks in the picture are wrong, use *Draw block*: the part you drag around is read at once, and only that part. It replaces older blocks under it. *Clear all blocks* empties one page, and *Show blocks* hides or shows the frames.
+   For **bold** and *italic*, select the text and click *B* or *I* (⌘B, ⌘I). Word, PDF and EPUB files keep them, plain text does not. The OCR itself does not find out what is bold in the picture.
 4. **Export.** Choose the file type, the name and the pages. Word, PDF and EPUB files contain the font Pyidaungsu, so they look right on computers without a Mon font. Text can be searched in and copied from the PDF.
    These files also get a **cover** and the details of the book. The cover is the first page of the book, unless you choose your own PNG or JPEG picture or no cover. The details are title, author, language (Mon, Burmese or English) and year. They are kept with the document for the next export. Plain text has neither.
 

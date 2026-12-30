@@ -328,13 +328,15 @@ async function edit(id, here) {
   const label = (name, text) => [icon(name), el("span", { class: "label" }, text)];
   header(2, doc, [button(label("search", w.findButton), findBox, "plain", { title: w.findButton }), button(label("save", w.exportButton), () => exportBox(), "main", { id: "export" })]);
   view.replaceChildren(el("div", { class: "edit" + (memory.get("rail") === "0" ? " wide" : "") }, el("div", { id: "progress", hidden: true }), el("nav", { id: "rail", "aria-label": w.list }),
-    el("section", { class: "panel", "aria-label": w.image }, el("div", { class: "bar" }, iconButton("list", w.list, () => { const wide = view.firstChild.classList.toggle("wide"); memory.set("rail", wide ? "0" : "1"); fitAll(); }), el("h2", { id: "where" }),
+    el("section", { class: "panel", "aria-label": w.image }, el("div", { class: "bar" }, iconButton("list", w.list, () => { const wide = view.firstChild.classList.toggle("wide"); memory.set("rail", wide ? "0" : "1"); }), el("h2", { id: "where" }),
       iconButton("minus", w.zoomOut, () => zoom(E.zoom / 1.25)), iconButton("fit", w.fit, () => zoom(100)), iconButton("plus", w.zoomIn, () => zoom(E.zoom * 1.25))),
       el("div", { class: "bar tools2", id: "blocks" }, el("label", { class: "check" }, el("input", { type: "checkbox", id: "show", checked: memory.get("boxes") !== "0", onchange: e => showBlocks(e.target.checked) }), el("span", {}, w.showBlocks)),
         button([icon("draw"), w.drawBlock], () => setDrawing(!drawing()), "", { id: "draw", title: w.drawHint, "aria-pressed": "false" }), button([icon("trash"), w.clearBlocks], clearBlocks, "", { id: "clear" })),
       el("div", { id: "paper" }), el("p", { id: "drawhint", class: "hint", hidden: true }, w.drawHint)),
     el("section", { class: "panel", "aria-label": w.text }, el("div", { class: "bar" }, el("h2", {}, w.text), el("span", { id: "state", role: "status" }),
       iconButton("undo", w.undo, () => undo(E.past, E.future), { id: "undo" }), iconButton("redo", w.redo, () => undo(E.future, E.past), { id: "redo" }),
+      button(el("b", {}, "B"), () => style(1), "icon plain", { id: "bold", title: `${w.bold} (${mac ? "⌘" : "Ctrl+"}B)`, "aria-label": w.bold, onmousedown: e => e.preventDefault() }),   // the text stays selected
+      button(el("i", {}, "I"), () => style(2), "icon plain", { id: "italic", title: `${w.italic} (${mac ? "⌘" : "Ctrl+"}I)`, "aria-label": w.italic, onmousedown: e => e.preventDefault() }),
       button("A−", () => textSize(-1), "icon plain", { title: w.smaller, "aria-label": w.smaller }), button("A+", () => textSize(1), "icon plain", { title: w.bigger, "aria-label": w.bigger }), iconButton("more", w.more, pageMenu)),
       el("div", { id: "text" }), el("div", { class: "bar foot" }, iconButton("left", w.prev, () => step(-1), { id: "before" }), el("span", { id: "count", class: "dim small" }), iconButton("right", w.nextPage, () => step(1), { id: "after" }),
         el("span", { style: { flex: 1 } }), el("button", { type: "button", id: "done", onclick: mark })))));
@@ -373,7 +375,7 @@ async function boxesFound() {
   if (p.blocks.length === E.blocks.length && p.blocks.every((b, i) => b.text === E.blocks[i].text)) {
     E.page = p; E.free = p.free;
     p.blocks.forEach((b, i) => { E.blocks[i].boxes = b.boxes; E.blocks[i].label = b.label; $("text").querySelectorAll(".block")[i]?.classList.toggle("head", HEAD.test(b.label)); });
-    fitAll(); boxes(); placingLine();
+    boxes(); placingLine();
   }
 }
 function placingLine() {
@@ -468,7 +470,8 @@ function render() {
   const note = { repeats: w.badRepeats, "too long": w.badLong, missing: w.badMissing }[p.bad];
   $("text").replaceChildren(...[p.status === "blank" && el("p", { class: "note" }, w.blank), p.status === "failed" && el("p", { class: "note bad" }, w.failedPage), note && !p.done && el("p", { class: "note" }, note)].filter(Boolean),
     ...E.blocks.map((b, i) => {
-      const area = el("textarea", { value: b.text, spellcheck: false, rows: 1, lang: "mnw", "aria-label": w.block(N(i + 1)), placeholder: b.wait ? w.blockStates[jobs.get(b.wait)?.state] || "" : w.typeHere, readOnly: !!b.wait });
+      const area = rich(el("div", { class: "area", role: "textbox", "aria-multiline": "true", "aria-label": w.block(N(i + 1)), "data-hint": b.wait ? w.blockStates[jobs.get(b.wait)?.state] || "" : w.typeHere }), b.text,
+        () => { if (Date.now() - E.stamp > 1200 || E.typed !== i) remember(); E.stamp = Date.now(); E.typed = i; b.text = area.text; touched(); }, !b.wait);
       const tool = (label, f, more = {}) => el("button", { type: "button", onclick: f, ...more }, label);
       const row = el("div", { class: "block" + (HEAD.test(b.label) ? " head" : "") + (b.wait ? " wait" : "") }, area, el("div", { class: "tools" },
         tool(w.asText, () => focus(i, 0), { class: "astext" }),
@@ -476,14 +479,116 @@ function render() {
         tool(w.join, () => join(i), { disabled: !i }), tool(w.up, () => move(i, -1), { disabled: !i }), tool(w.down, () => move(i, 1), { disabled: i === E.blocks.length - 1 }),
         tool(w.drop1, () => { change(() => { E.blocks.splice(i, 1); if (!E.blocks.length) E.blocks.push(empty()); E.on = -1; }); toast(w.removed, w.undoIt, () => undo(E.past, E.future)); })));
       area.onfocus = () => select(i, "box");
-      area.oninput = () => { if (Date.now() - E.stamp > 1200 || E.typed !== i) remember(); E.stamp = Date.now(); E.typed = i; b.text = area.value; fit(area); touched(); };
       const show = () => { row.querySelector(".grid")?.remove(); const g = b.wait ? null : grid(area, i); row.classList.toggle("table", !!g); if (g) area.after(g); };
       area.onblur = show; show();
       area.onkeydown = e => typing(e, area, i);
       return row;
     }));
-  fitAll(); $("text").scrollTop = top;
+  $("text").scrollTop = top;
   boxes(); buttons();
+}
+
+// ---- bold and italic
+// Kept in the text as <b>...</b>, <i>...</i> and <b><i>...</i></b>, never across a line break or a |. The same rule is in text.py.
+// A look is a number: 1 bold, 2 italic, 3 both. Places in a text are counted without the marks.
+
+const STYLED = /<b><i>([^\n|]+?)<\/i><\/b>|<b>([^\n|]+?)<\/b>|<i>([^\n|]+?)<\/i>/g;
+function pieces(text) {   // [[look, letters]]
+  const out = []; let at = 0;
+  for (const m of text.matchAll(STYLED)) { out.push([0, text.slice(at, m.index)], m[1] ? [3, m[1]] : m[2] ? [1, m[2]] : [2, m[3]]); at = m.index + m[0].length; }
+  return [...out, [0, text.slice(at)]].filter(p => p[1]);
+}
+const plain = text => pieces(text).map(p => p[1]).join("");
+function markup(list) {   // the opposite of pieces; spaces at the ends stay outside
+  const same = [];
+  for (const [look, t] of list) same.at(-1)?.[0] === look ? same.at(-1)[1] += t : same.push([look, t]);
+  return same.map(([look, t]) => !look ? t : t.replace(/[^\n|]+/g, part => part.replace(/^(\s*)(.*?)(\s*)$/, (all, a, x, b) =>
+    x ? a + (look & 1 ? "<b>" : "") + (look & 2 ? "<i>" : "") + x + (look & 2 ? "</i>" : "") + (look & 1 ? "</b>" : "") + b : all))).join("");
+}
+function parts(text, ...at) {   // the pieces of a text, cut at these places
+  const out = at.map(() => []).concat([[]]); let from = 0;
+  for (const [look, t] of pieces(text)) {
+    const ends = [0, ...at.map(a => Math.min(t.length, Math.max(0, a - from))), t.length];
+    out.forEach((o, i) => { if (ends[i + 1] > ends[i]) o.push([look, t.slice(ends[i], ends[i + 1])]); });
+    from += t.length;
+  }
+  return out;
+}
+const cut = (text, a, b = Infinity) => markup(parts(text, a, b)[1]);
+
+// Makes an element a text field that shows bold and italic. It gets: text, put(text), chosen() and choose(from, to), changed().
+function rich(node, text, changed, open = true) {
+  const read = () => {
+    const out = [];
+    const walk = (e, look) => e.childNodes.forEach(c => {
+      if (c.nodeType === 3) out.push([look, c.data]);
+      else if (c.tagName === "BR") { if (c !== node.lastChild) out.push([0, "\n"]); }   // the last one only keeps an empty line open
+      else { if (/^(DIV|P)$/.test(c.tagName) && out.length) out.push([0, "\n"]); walk(c, look | (/^(B|STRONG)$/.test(c.tagName) ? 1 : 0) | (/^(I|EM)$/.test(c.tagName) ? 2 : 0)); }
+    });
+    walk(node, 0);
+    return markup(out);
+  };
+  node.put = text => {
+    node.text = text;
+    node.replaceChildren(...pieces(text).map(([look, t]) => look === 3 ? el("b", {}, el("i", {}, t)) : look ? el(look === 1 ? "b" : "i", {}, t) : t));
+    if (!text || text.endsWith("\n")) node.append(el("br"));
+    node.classList.toggle("none", !text);
+  };
+  node.chosen = () => {
+    const s = getSelection(), length = plain(node.text).length;
+    if (!s.rangeCount || !node.contains(s.anchorNode) || !node.contains(s.focusNode)) return [length, length];
+    const r = s.getRangeAt(0), before = r.cloneRange();
+    before.selectNodeContents(node); before.setEnd(r.startContainer, r.startOffset);
+    const from = before.toString().length;
+    return [from, from + r.toString().length];
+  };
+  node.choose = (from, to) => {
+    const spot = at => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); let last = null;
+      while (walker.nextNode()) { last = walker.currentNode; if (at <= last.length) return [last, at]; at -= last.length; }
+      return last ? [last, last.length] : [node, 0];
+    };
+    getSelection().setBaseAndExtent(...spot(from), ...spot(to));
+  };
+  node.changed = changed;
+  node.lang = "mnw"; node.spellcheck = false; node.tabIndex = 0;
+  if (open) try { node.contentEditable = "plaintext-only"; } catch { node.contentEditable = "true"; }   // older browsers
+  node.addEventListener("beforeinput", e => {
+    if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return;
+    e.preventDefault();   // browsers write line breaks in different ways
+    const [from, to] = node.chosen(), [a, , b] = parts(node.text, from, to);
+    node.put(markup([...a, [0, "\n"], ...b])); node.choose(from + 1, from + 1); node.changed();
+  });
+  node.addEventListener("input", e => {
+    node.text = read(); node.classList.toggle("none", !node.text);
+    if (!e.isComposing && node.querySelector("div, p, span, strong, em, br:not(:last-child)")) { const at = node.chosen(); node.put(node.text); node.choose(...at); }
+    node.changed();
+  });
+  node.put(text);
+  return node;
+}
+
+// The letters that belong together are never torn apart: a sign stays with its letter, and a stacked letter with the one above.
+function whole(text, from, to) {
+  const inside = i => i > 0 && i < text.length && (/^\p{M}/u.test(text.slice(i)) || /[\u1039\u200d]$/.test(text.slice(0, i)));
+  while (inside(from)) from--;
+  while (inside(to)) to++;
+  return [from, to];
+}
+const field = () => document.activeElement?.isContentEditable && document.activeElement.chosen ? document.activeElement : null;
+const allHave = (list, look) => { const letters = list.filter(p => p[1].trim()); return letters.length > 0 && letters.every(p => p[0] & look); };
+function style(look) {
+  const node = field(), at = node ? node.chosen() : [0, 0];
+  if (at[0] === at[1]) return toast(w.selectFirst);
+  const [from, to] = whole(plain(node.text), ...at);
+  const [a, now, b] = parts(node.text, from, to), off = allHave(now, look);
+  E.stamp = 0;   // a step of its own for undo
+  node.put(markup([...a, ...now.map(([l, t]) => [off ? l & ~look : l | look, t]), ...b])); node.choose(from, to); node.changed();
+  E.stamp = 0; styleButtons();
+}
+function styleButtons() {
+  const node = field(), [from, to] = node ? node.chosen() : [0, 0], now = from < to ? parts(node.text, from, to)[1] : [];
+  $("bold")?.setAttribute("aria-pressed", allHave(now, 1)); $("italic")?.setAttribute("aria-pressed", allHave(now, 2));
 }
 
 // A paragraph is a table when each of its lines is one row: | cell | cell |. The same rule is in text.py.
@@ -496,20 +601,18 @@ function tableRows(text) {
 const tableText = cells => cells.map(r => `| ${r.map(c => c.replace(/\|/g, "/").split(/\s+/).join(" ").trim()).join(" | ")} |`).join("\n");
 // The cells can be edited in place. The text of the whole table stays in the text field, which shows when it is chosen.
 function grid(area, i) {
-  const cells = tableRows(area.value);
+  const cells = tableRows(area.text);
   if (!cells) return null;
   const table = el("table", { lang: "mnw", "aria-label": w.block(N(i + 1)) }, cells.map((r, y) => el("tr", {}, r.map((c, x) => {
-    const td = el("td", { spellcheck: false, onfocus: () => select(i, "box"), onkeydown: e => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); table.rows[y + 1]?.cells[x].focus(); } },
-      oninput: () => { cells[y][x] = td.textContent; area.value = tableText(cells); area.oninput(); } }, c);
-    td.contentEditable = "plaintext-only"; return td;
+    const td = rich(el("td", { onfocus: () => select(i, "box"), onkeydown: e => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); table.rows[y + 1]?.cells[x].focus(); } } }), c,
+      () => { cells[y][x] = td.text; area.put(tableText(cells)); area.changed(); });
+    return td;
   }))));
   return el("div", { class: "grid" }, table);
 }
 
 const rows = () => $("text").querySelectorAll(".block");
-function fit(a) { a.style.height = "0"; a.style.height = a.scrollHeight + 2 + "px"; }
-function fitAll() { const t = $("text"); if (!t) return; const top = t.scrollTop; t.querySelectorAll("textarea").forEach(fit); t.scrollTop = top; }
-function textSize(by) { const s = Math.min(34, Math.max(13, (+memory.get("size") || 18) + 2 * by)); memory.set("size", s); document.documentElement.style.setProperty("--text", s + "px"); fitAll(); }
+function textSize(by) { const s = Math.min(34, Math.max(13, (+memory.get("size") || 18) + 2 * by)); memory.set("size", s); document.documentElement.style.setProperty("--text", s + "px"); }
 function zoom(to) { E.zoom = Math.min(400, Math.max(40, to)); if ($("sheet")) $("sheet").style.width = E.zoom + "%"; }
 
 function boxes() {
@@ -533,10 +636,10 @@ function select(i, show) {
   E.on = i; marks();
   const row = rows()[i];
   if (show === "row") row?.scrollIntoView({ block: "center", behavior: "smooth" });
-  if (show === "text") { row.scrollIntoView({ block: "nearest" }); row.querySelector("textarea").focus({ preventScroll: true }); }
+  if (show === "text") { row.scrollIntoView({ block: "nearest" }); row.querySelector(".area").focus({ preventScroll: true }); }
   if (show === "box") document.querySelector(".box.on")?.scrollIntoView({ block: "nearest" });
 }
-function focus(i, at) { select(i, "text"); rows()[i].querySelector("textarea").setSelectionRange(at, at); }
+function focus(i, at) { select(i, "text"); rows()[i].querySelector(".area").choose(at, at); }
 
 // ---- changes, undo and saving
 
@@ -586,12 +689,12 @@ function step(by) { const p = E.doc.list[place(E.key) + by]; if (p) leave(() => 
 
 function join(i) {
   if (!i || E.blocks[i].wait || E.blocks[i - 1].wait) return;
-  const a = E.blocks[i - 1], b = E.blocks[i], at = a.text.length + 1;
+  const a = E.blocks[i - 1], b = E.blocks[i], at = plain(a.text).length + 1;
   change(() => { E.blocks.splice(i - 1, 2, { ...a, text: `${a.text} ${b.text}`, boxes: [...a.boxes, ...b.boxes.filter(q => !a.boxes.some(p => p.join() === q.join()))] }); E.on = i - 1; });
   focus(i - 1, at);
 }
 function split(i, at) {
-  const b = E.blocks[i], parts = [b.text.slice(0, at).trimEnd(), b.text.slice(at).trimStart()];
+  const b = E.blocks[i], parts = [cut(b.text, 0, at).trimEnd(), cut(b.text, at).trimStart()];
   if (!parts[0] || !parts[1]) return;
   change(() => { E.blocks.splice(i, 1, ...parts.map(text => ({ ...b, text }))); E.on = i + 1; });
   focus(i + 1, 0);
@@ -666,7 +769,7 @@ async function follow(name, job) {
     try {
       const now = await ask("/block" + query({ name }));
       if (["read", "failed"].includes(now.state)) a = now;
-      else if (job.state !== now.state) { job.state = now.state; const i = E.blocks.findIndex(b => b.wait === name), t = rows()[i]?.querySelector("textarea"); if (i >= 0 && t) t.placeholder = w.blockStates[job.state]; }
+      else if (job.state !== now.state) { job.state = now.state; const i = E.blocks.findIndex(b => b.wait === name), t = rows()[i]?.querySelector(".area"); if (i >= 0 && t) t.dataset.hint = w.blockStates[job.state]; }
     } catch (e) { if (e.message !== "offline") a = { state: "failed", error: "block" }; }
   }
   jobs.delete(name);
@@ -679,7 +782,7 @@ async function deliver(name, job, a) {
   if (!found) toast(a.state === "failed" ? explain(new Error(a.error)) : w.blockEmpty);
   const here = E.doc?.id === job.doc && E.key === job.key && E.page && !E.page.again;
   if (here && E.visit === job.visit) {
-    const there = E.blocks.some(b => b.wait === name), now = E.on >= 0 ? E.blocks[E.on] : null, cursor = document.activeElement?.tagName === "TEXTAREA" && now && !now.wait ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const there = E.blocks.some(b => b.wait === name), now = E.on >= 0 ? E.blocks[E.on] : null, cursor = document.activeElement?.className === "area" && now && !now.wait ? document.activeElement.chosen() : null;
     for (const list of [E.past, E.future]) list.forEach((s, i) => { if (s.includes(name)) { const old = JSON.parse(s); old.blocks = fill(old.blocks); list[i] = JSON.stringify(old); } });
     if (!there) return;   // removed meanwhile
     const old = found ? E.blocks.filter(b => under(b, job.box)) : [];
@@ -688,7 +791,7 @@ async function deliver(name, job, a) {
     E.blocks = fill(E.blocks.filter(b => !old.includes(b)));
     E.on = chosen ? E.blocks.findIndex(b => b.boxes[0]?.join() === job.box.join()) : E.blocks.indexOf(now);
     E.stamp = 0; render();
-    if (cursor && E.on >= 0) { focus(E.on, 0); rows()[E.on].querySelector("textarea").setSelectionRange(...cursor); }
+    if (cursor && E.on >= 0) { focus(E.on, 0); rows()[E.on].querySelector(".area").choose(...cursor); }
     if (found) touched();
     if (old.length) toast(w.blockReplaced(N(old.length)), w.undoIt, () => undo(E.past, E.future));
     else if (found && a.bad) toast(w.blockBad);
@@ -711,12 +814,12 @@ function clearBlocks() {
 }
 function typing(e, area, i) {
   if (e.isComposing || E.blocks[i].wait) return;
-  const { selectionStart: a, selectionEnd: b, value } = area;
+  const [a, b] = area.chosen(), value = plain(area.text);
   if (e.key === "Backspace" && a === 0 && b === 0 && i) {
     e.preventDefault();
-    if (value) join(i); else { change(() => { E.blocks.splice(i, 1); E.on = i - 1; }); focus(i - 1, E.blocks[i - 1].text.length); }
+    if (value) join(i); else { change(() => { E.blocks.splice(i, 1); E.on = i - 1; }); focus(i - 1, plain(E.blocks[i - 1].text).length); }
   } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && a === b && (value[a - 1] === "\n" || value[a] === "\n")) { e.preventDefault(); split(i, a); }
-  else if (e.key === "ArrowUp" && !e.altKey && a === 0 && b === 0 && i) { e.preventDefault(); focus(i - 1, E.blocks[i - 1].text.length); }
+  else if (e.key === "ArrowUp" && !e.altKey && a === 0 && b === 0 && i) { e.preventDefault(); focus(i - 1, plain(E.blocks[i - 1].text).length); }
   else if (e.key === "ArrowDown" && !e.altKey && a === value.length && E.blocks[i + 1]) { e.preventDefault(); focus(i + 1, 0); }
 }
 
@@ -728,7 +831,7 @@ function pageMenu(e) {
   if (!E.page || E.page.again) return;
   const r = e.currentTarget.getBoundingClientRect(), item = (text, f, off) => el("button", { type: "button", role: "menuitem", disabled: off, onclick: () => { closeMenu(); f(); } }, text);
   const menu = el("div", { id: "menu", role: "menu", style: { top: r.bottom + 4 + "px", right: innerWidth - r.right + "px" } },
-    item(w.copy, () => navigator.clipboard.writeText(E.blocks.map(b => b.text).join("\n\n")).then(() => toast(w.copied), wrong)),
+    item(w.copy, () => navigator.clipboard.writeText(E.blocks.map(b => plain(b.text)).join("\n\n")).then(() => toast(w.copied), wrong)),
     item(w.againButton, readAgain), item(w.restore, () => confirmBox(w.restoreAsk, w.restoreWhy, w.restoreGo, async () => {
       clearTimeout(E.saver); await E.queue; E.dirty = false;
       ask("/restore", { doc: E.doc.id, key: E.key }).then(refresh).then(() => open(E.key)).catch(wrong);
@@ -749,7 +852,7 @@ function readAgain() {
 
 async function findBox() {
   if (E.dirty) await save();
-  const selected = document.activeElement?.tagName === "TEXTAREA" ? document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) : "";
+  const field = document.activeElement, selected = field?.chosen ? plain(field.text).slice(...field.chosen()) : "";
   const what = el("input", { class: "words", value: selected.includes("\n") ? "" : selected, spellcheck: false, autofocus: true }), by = el("input", { class: "words", spellcheck: false });
   const found = el("p", { class: "dim", role: "status" }), hits = el("ul", { class: "hits" }), all = button(w.replaceAll(N(0)), replaceAll, "main", { disabled: true });
   let count = 0, wait = 0;
@@ -760,7 +863,7 @@ async function findBox() {
     count = r.reduce((s, x) => s + x.count, 0);
     found.textContent = !asked ? "" : count ? w.found(N(count), N(r.length)) : w.foundNone;
     all.textContent = w.replaceAll(N(count)); all.disabled = !count;
-    hits.replaceChildren(...r.slice(0, 100).map(x => el("li", {}, el("button", { type: "button", onclick: () => { d.close(); open(x.key).then(() => { const i = E.blocks.findIndex(b => b.text.includes(asked)); if (i >= 0) { focus(i, 0); rows()[i].querySelector("textarea").setSelectionRange(E.blocks[i].text.indexOf(asked), E.blocks[i].text.indexOf(asked) + asked.length); } }).catch(wrong); } },
+    hits.replaceChildren(...r.slice(0, 100).map(x => el("li", {}, el("button", { type: "button", onclick: () => { d.close(); open(x.key).then(() => { const i = E.blocks.findIndex(b => plain(b.text).includes(asked)); if (i >= 0) { const at = plain(E.blocks[i].text).indexOf(asked); focus(i, 0); rows()[i].querySelector(".area").choose(at, at + asked.length); } }).catch(wrong); } },
       el("small", {}, `${pageName(entry(x.key))} (${N(x.count)})`), el("span", {}, x.around[0], el("mark", {}, x.around[1]), x.around[2])))));
   };
   async function replaceAll() {
@@ -874,7 +977,7 @@ function coach(i) {
   if (!step || route.name !== "edit") return end();
   const r = document.querySelector(step[0]).getBoundingClientRect(), last = i === w.tourEdit.length - 1;
   const box = el("div", { id: "coach", role: "dialog", "aria-label": step[1] }, el("h3", {}, step[1]), el("p", {}, step[2]),
-    last ? el("details", {}, el("summary", {}, w.keys), el("div", { class: "keys" }, w.keyList.flatMap(([k, t]) => [el("span", {}, el("kbd", {}, k.replace("{mod}", mac ? "⌘" : "Ctrl"))), el("span", {}, t)]))) : "",
+    last ? el("details", {}, el("summary", {}, w.keys), el("div", { class: "keys" }, w.keyList.flatMap(([k, t]) => [el("span", {}, el("kbd", {}, k.replaceAll("{mod}", mac ? "⌘" : "Ctrl"))), el("span", {}, t)]))) : "",
     el("div", { class: "row", style: { display: "flex", gap: "8px", justifyContent: "flex-end" } }, last ? "" : button(w.skip, end, "plain"), button(last ? w.gotIt : w.next, () => coach(i + 1), "main")));
   body.append(el("div", { id: "catch" }), el("div", { id: "spot", style: { left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.width + 8 + "px", height: r.height + 8 + "px" } }), box);
   const place = () => {
@@ -898,12 +1001,13 @@ addEventListener("keydown", e => {
   else if (command && e.code === "KeyF") run(findBox);
   else if (command && e.code === "KeyZ" && !field) run(() => e.shiftKey ? undo(E.future, E.past) : undo(E.past, E.future));
   else if (command && e.code === "KeyY" && !field) run(() => undo(E.future, E.past));
-  else if (e.code === "KeyD" && !command && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !$("draw").disabled) run(() => setDrawing(!drawing()));
+  else if (command && !e.shiftKey && !e.altKey && !field && (e.code === "KeyB" || e.code === "KeyI")) run(() => style(e.code === "KeyB" ? 1 : 2));
+  else if (e.code === "KeyD" && !command && !e.altKey && !/^(INPUT|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable && !$("draw").disabled) run(() => setDrawing(!drawing()));
   else if (e.key === "PageDown") run(() => step(1));
   else if (e.key === "PageUp") run(() => step(-1));
 });
+document.addEventListener("selectionchange", styleButtons);
 addEventListener("beforeunload", e => { if (E.dirty || jobs.size) e.preventDefault(); });
-addEventListener("resize", () => fitAll());
 addEventListener("hashchange", () => show().catch(console.error));
 setLanguage(lang);
 Promise.all([document.fonts.load("17px MonUI", "က"), document.fonts.load("17px MonText", "က")]).finally(() => show().catch(console.error));

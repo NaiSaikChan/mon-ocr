@@ -172,18 +172,22 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .empty { display: grid; justify-items: center; align-content: center; gap: var(--s3); min-height: 50%; padding: var(--s5); text-align: center; color: var(--dim); }
 .block { border-left: 4px solid transparent; border-radius: 4px; margin-bottom: 6px; padding-left: 6px; }
 .block.on { border-color: var(--gold); background: var(--gold-soft); }
-.block textarea { display: block; width: 100%; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: var(--text)/1.95 MonText, Pyidaungsu, "Myanmar MN", sans-serif; resize: none; overflow: hidden; }
-.block textarea:hover { border-color: var(--line); }
-.block textarea:focus { outline: none; background: #fff; border-color: var(--gold); }
-.block.wait textarea { min-height: 42px; border: 1px dashed var(--gold); animation: wait 1.4s infinite alternate; }
+.area { min-height: calc(var(--text) * 1.95 + 6px); padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: var(--text)/1.95 MonText, Pyidaungsu, "Myanmar MN", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.area b, .grid b { font-weight: 700; }
+#bold, #italic { font: 17px Georgia, "Times New Roman", serif; }
+#bold[aria-pressed=true], #italic[aria-pressed=true] { background: var(--lacquer); color: #fff; }
+.area.none::before { content: attr(data-hint); float: left; height: 0; color: var(--dim); pointer-events: none; }
+.area:hover { border-color: var(--line); }
+.area:focus { outline: none; background: #fff; border-color: var(--gold); }
+.block.wait .area { min-height: 42px; border: 1px dashed var(--gold); animation: wait 1.4s infinite alternate; }
 @keyframes wait { to { background: var(--gold-soft); } }
-.block.head textarea { font-size: calc(var(--text) * 1.35); line-height: 1.75; }
-.block.table textarea:not(:focus) { position: absolute; width: 1px; height: 1px !important; padding: 0; opacity: 0; pointer-events: none; }
-.block.table textarea:focus + .grid { display: none; }
+.block.head .area { font-size: calc(var(--text) * 1.35); line-height: 1.75; }
+.block.table .area:not(:focus) { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.block.table .area:focus + .grid { display: none; }
 .block.table { position: relative; }
 .grid { overflow-x: auto; padding: 4px 8px; }
 .grid table { width: max-content; max-width: 100%; border-collapse: collapse; font: var(--text)/1.8 MonText, Pyidaungsu, "Myanmar MN", sans-serif; }
-.grid td { min-width: 2.5em; padding: 2px 8px; border: 1px solid var(--line); background: #fff; vertical-align: top; }
+.grid td { min-width: 2.5em; white-space: pre-wrap; padding: 2px 8px; border: 1px solid var(--line); background: #fff; vertical-align: top; }
 .grid td:focus { outline: 2px solid var(--gold); outline-offset: -2px; }
 .block:not(.table) .astext { display: none; }
 .tools { display: none; flex-wrap: wrap; gap: 0 2px; padding: 0 4px 4px; }

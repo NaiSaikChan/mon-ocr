@@ -40,7 +40,7 @@ const WORDS = {
     failedOther: "စာဖတ်နေစဉ် ပြဿနာ ဖြစ်သွားသည်။ “ဆက်ဖတ်ရန်” ကို နှိပ်ပါ။ အသေးစိတ်:",
 
     pageOf: (a, b) => `${b} မျက်နှာအနက် ${a}`, list: "စာမျက်နှာများ", image: "မူရင်းပုံ", text: "ဖတ်ထားသော စာ", zoomIn: "ပုံချဲ့ရန်", zoomOut: "ပုံချုံ့ရန်", fit: "အကျယ်အတိုင်း ပြရန်",
-    bigger: "စာလုံးကြီးရန်", smaller: "စာလုံးသေးရန်", undo: "နောက်ပြန်ဆုတ်ရန်", redo: "ပြန်လုပ်ရန်", findButton: "ရှာဖွေ အစားထိုး", exportButton: "ဖိုင်ထုတ်ရန်",
+    bigger: "စာလုံးကြီးရန်", smaller: "စာလုံးသေးရန်", undo: "နောက်ပြန်ဆုတ်ရန်", bold: "စာလုံးထူ", italic: "စာလုံးစောင်း", selectFirst: "စာလုံးထူ သို့မဟုတ် စာလုံးစောင်း လုပ်လိုသော စာကို အရင် ရွေးပါ။", redo: "ပြန်လုပ်ရန်", findButton: "ရှာဖွေ အစားထိုး", exportButton: "ဖိုင်ထုတ်ရန်",
     markDone: "စစ်ပြီးပါပြီ", isDone: "✓ စစ်ပြီး", markHint: "စစ်ပြီးကြောင်း မှတ်ပြီး နောက်စာမျက်နှာသို့ သွားမည်", unmark: "စစ်ပြီး အမှတ်ကို ဖြုတ်ရန်",
     prev: "ယခင်", nextPage: "နောက်", more: "ဒီစာမျက်နှာအတွက် နောက်ထပ်", copy: "စာကို ကူးယူရန်", copied: "ကူးယူပြီး", againButton: "ပုံကို ပြန်ဖတ်ရန်", restore: "မူလဖတ်ထားသော စာသို့ ပြန်သွားရန်",
     saving: "သိမ်းနေသည်…", saved: "သိမ်းပြီး", unsaved: "မသိမ်းရသေးပါ",
@@ -85,7 +85,7 @@ const WORDS = {
       ["#done", "စစ်ပြီးလျှင်", "ဒီခလုတ်ကို နှိပ်ပါ။ နောက်စာမျက်နှာသို့ အလိုအလျောက် ရောက်သွားမည်။"],
       ["#export", "ဖိုင်ထုတ်ရန်", "ဖိုင်အမျိုးအစားနှင့် အမည် ရွေးပြီး သိမ်းပါ။ မစစ်ရသေးလည်း ထုတ်နိုင်သည်။"]],
     skip: "ကျော်ရန်", understood: "စတင်မည်", gotIt: "နားလည်ပြီ",
-    keys: "ကီးဘုတ်အတိုကောက်များ", keyList: [["Enter ×2", "စာပိုဒ်ခွဲရန်"], ["Backspace", "စာပိုဒ်အစတွင် နှိပ်လျှင် အပေါ်နှင့် ပေါင်းရန်"], ["{mod} Enter", "စစ်ပြီးကြောင်း မှတ်ရန်"], ["{mod} Z", "နောက်ပြန်ဆုတ်ရန်"], ["{mod} F", "ရှာဖွေ အစားထိုးရန်"], ["D", "Block ဆွဲရန်"], ["Page Up / Page Down", "စာမျက်နှာ ပြောင်းရန်"]],
+    keys: "ကီးဘုတ်အတိုကောက်များ", keyList: [["Enter ×2", "စာပိုဒ်ခွဲရန်"], ["Backspace", "စာပိုဒ်အစတွင် နှိပ်လျှင် အပေါ်နှင့် ပေါင်းရန်"], ["{mod} Enter", "စစ်ပြီးကြောင်း မှတ်ရန်"], ["{mod} Z", "နောက်ပြန်ဆုတ်ရန်"], ["{mod} B / {mod} I", "ရွေးထားသော စာကို စာလုံးထူ / စာလုံးစောင်း လုပ်ရန်"], ["{mod} F", "ရှာဖွေ အစားထိုးရန်"], ["D", "Block ဆွဲရန်"], ["Page Up / Page Down", "စာမျက်နှာ ပြောင်းရန်"]],
 
     errors: {
       block: "ဒီ block ကို ဖတ်၍ မရပါ။ ထပ်ဆွဲကြည့်ပါ သို့မဟုတ် စာကို ကိုယ်တိုင် ရိုက်ထည့်ပါ။", model: "OCR မော်ဒယ်ကို ဖွင့်၍ မရပါ။ Terminal တွင် ပြထားသော စာကို ကြည့်ပါ။", memory: "ကွန်ပျူတာ မှတ်ဉာဏ် မလောက်ပါ။ အခြား app များကို ပိတ်ပြီး ထပ်ဆွဲပါ။",
@@ -131,7 +131,7 @@ const WORDS = {
     failedOther: "Something went wrong while reading. Press “Continue reading”. Details:",
 
     pageOf: (a, b) => `${a} of ${b}`, list: "Pages", image: "Original", text: "Text", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit width",
-    bigger: "Larger text", smaller: "Smaller text", undo: "Undo", redo: "Redo", findButton: "Find and replace", exportButton: "Export",
+    bigger: "Larger text", smaller: "Smaller text", undo: "Undo", bold: "Bold", italic: "Italic", selectFirst: "First select the text that should be bold or italic.", redo: "Redo", findButton: "Find and replace", exportButton: "Export",
     markDone: "Page is checked", isDone: "✓ Checked", markHint: "Marks the page as checked and opens the next one", unmark: "Remove the check mark",
     prev: "Previous", nextPage: "Next", more: "More for this page", copy: "Copy the text", copied: "Copied", againButton: "Read the picture again", restore: "Go back to the text as it was read",
     saving: "Saving…", saved: "Saved", unsaved: "Not saved yet",
@@ -176,7 +176,7 @@ const WORDS = {
       ["#done", "When the page is right", "Press this button. The next page opens by itself."],
       ["#export", "Export", "Choose the file type and a name, and save. This also works before everything is checked."]],
     skip: "Skip", understood: "Start", gotIt: "Got it",
-    keys: "Keyboard shortcuts", keyList: [["Enter ×2", "Split a paragraph"], ["Backspace", "At the start of a paragraph: join it with the previous one"], ["{mod} Enter", "Mark the page as checked"], ["{mod} Z", "Undo"], ["{mod} F", "Find and replace"], ["D", "Draw a block"], ["Page Up / Page Down", "Change the page"]],
+    keys: "Keyboard shortcuts", keyList: [["Enter ×2", "Split a paragraph"], ["Backspace", "At the start of a paragraph: join it with the previous one"], ["{mod} Enter", "Mark the page as checked"], ["{mod} Z", "Undo"], ["{mod} B / {mod} I", "Make the selected text bold / italic"], ["{mod} F", "Find and replace"], ["D", "Draw a block"], ["Page Up / Page Down", "Change the page"]],
 
     errors: {
       block: "This block could not be read. Draw it again, or type the text yourself.", model: "The OCR model could not be opened. See the message in the Terminal.", memory: "The memory of the computer is full. Close other apps and draw the block again.",
@@ -224,7 +224,7 @@ WORDS.mnw = { ...WORDS.my,
   failedOther: "အခိၚ်မဗှ်ဒၟံၚ်ဂှ် ဒှ်ကၠုၚ် ပြသၞာမွဲ။ ဍဵု “ဆက်ဗှ်” ညိ။ ပရူဍေဟ်:",
 
   pageOf: (a, b) => `${a} / ${b}`, list: "မုက်လိက်ဂမၠိုၚ်", image: "ဗီုရုပ်တမ်ရိုဟ်", text: "လိက်မဗှ်လဝ်", zoomIn: "ထ္ၜး ဇၞော်", zoomOut: "ထ္ၜး ဍောတ်",
-  bigger: "မလိက် ဇၞော်", smaller: "မလိက် ဍောတ်", undo: "ကလေၚ်", redo: "ကၠောန်ပၠန်", findButton: "ဂၠာဲ လှာဲ", exportButton: "ပတိတ် ဝှာၚ်",
+  bigger: "မလိက် ဇၞော်", smaller: "မလိက် ဍောတ်", undo: "ကလေၚ်", bold: "မလိက်တီု", italic: "မလိက်ဓစေၚ်", selectFirst: "ရုဲစှ် လိက် ကိုပ်ကၠာညိ။", redo: "ကၠောန်ပၠန်", findButton: "ဂၠာဲ လှာဲ", exportButton: "ပတိတ် ဝှာၚ်",
   markDone: "စၟဳစၟတ်တုဲယျ", isDone: "✓ စၟဳစၟတ်တုဲ", markHint: "ကဵုစၟတ် ဒဒှ်စၟဳစၟတ်တုဲ ကေုာံ အာ မုက်လိက်ဂတ", unmark: "ပတိတ် စၟတ် စၟဳစၟတ်တုဲ",
   prev: "မုက်လိက်ကိုပ်ကၠာ", nextPage: "မုက်လိက်ဂတ", more: "သွက် မုက်လိက်ဏအ်", copy: "စၠောအ်ကေတ် လိက်", copied: "စၠောအ်ကေတ်တုဲယျ", againButton: "ကလေၚ်ဗှ် ဗီုရုပ်ပၠန်", restore: "ကလေၚ်အာ လိက်မဗှ်လဝ် ကိုပ်ကၠာ",
   saving: "ဂိုၚ်သိပ်ဒၟံၚ်…", saved: "ဂိုၚ်သိပ်တုဲ", unsaved: "ဟွံဂိုၚ်သိပ်ဏီ",

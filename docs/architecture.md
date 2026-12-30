@@ -174,7 +174,8 @@ flowchart LR
 7. The text is kept as the user types it. The spelling rules were already applied when it was read.
 8. `export.py` needs no new library. Word and EPUB files are zipped XML. The PDF is written directly, because Mon letters must be shaped (HarfBuzz) and because each line also stores its real letters, so that search and copy work. A paragraph in which every line looks like `| cell | cell |` becomes a real table (`table_rows` in `text.py`, `tableRows` in `web/app.js`).
    The cover and the details of the book are kept in `document.json` (`Library.about`), and the user's own picture in `cover.jpg`. EPUB has a place for all of them. Word has none for the year, so it is a custom property named `Year`. In a PDF they are in the document information and in XMP.
-9. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
+9. Bold and italic are kept inside the text of a page as `<b>...</b>`, `<i>...</i>` and `<b><i>...</i></b>` (`styled` and `marked` in `text.py`, `pieces` and `markup` in `web/app.js`). Searching, plain text and the table of contents use the text without them. Our fonts have no bold or italic Mon letters, so the PDF draws a thin line around each letter or slants it, as browsers and Word do.
+10. All words on the screen are in `web/words.js`, one block for each language. Colors and sizes are named at the top of `web/app.css`.
 
 `library/` is separate from `output/` and `input/feedback/` on purpose: documents of users are never training material.
 

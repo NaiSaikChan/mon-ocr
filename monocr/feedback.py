@@ -29,7 +29,7 @@ from . import blocks as layout
 from .config import INPUT, ROOT, rel, write_json
 from .evaluate import bare
 from .render_page import page_target, real_pages
-from .text import clean_text, syllables
+from .text import clean_text, plain, syllables
 
 FOLDER = INPUT / "feedback"
 SOURCES = "sources.json"  # written by `./mon page` next to the text files: which image each one came from
@@ -184,7 +184,7 @@ def with_boxes(page: dict) -> list[dict]:
     texts, places = paragraphs(page["text"]), page.get("places")
     if not places or len(places) != len(texts) or not (page.get("cleared") or any(p["boxes"] for p in places)):  # not placed yet
         found = [b for b in layout.known(page["sha256"]) or [] if b["label"] not in PICTURES]
-        lengths = [len(t) for t in texts]
+        lengths = [len(plain(t)) for t in texts]
         matches = layout.match(lengths, layout.sizes(found, sum(lengths)))
         largest = lambda k: max((found[i] for i in k), key=lambda b: b["count"])
         places = [{"label": largest(k)["label"] if k else "Text", "boxes": [found[i]["box"] for i in k]}

@@ -32,6 +32,7 @@ from .config import ROOT, write_json
 from .export import LANGUAGES
 from .feedback import paragraphs, place, with_boxes, without_text
 from .render_page import MAX_UP, PAGE_PX
+from .text import plain, replace_styled
 
 FOLDER = ROOT / "library"
 TURNS = (0, 90, 180, 270)
@@ -333,7 +334,7 @@ class Library:
         """[{"key", "count", "around"}] of the pages that have this text."""
         what, out = unicodedata.normalize("NFC", what), []
         for k in self.keys(doc) if what else []:
-            text = self.pages[doc["id"]].get(k, {}).get("text", "")
+            text = plain(self.pages[doc["id"]].get(k, {}).get("text", ""))
             if n := text.count(what):
                 i = text.index(what)
                 a, b = max(0, i - 30), i + len(what)
@@ -352,7 +353,7 @@ class Library:
                     continue
                 before[hit["key"]] = page["text"], page["places"]
                 # by paragraph, so that each one keeps its place in the picture
-                parts = [(p["text"].replace(what, by), p) for p in with_boxes(page)]
+                parts = [(replace_styled(p["text"], what, by), p) for p in with_boxes(page)]
                 parts = [(t, p) for t, p in parts if t.strip()]
                 page["text"] = "\n\n".join(t for t, _ in parts)
                 page["places"] = [{"label": p["label"], "boxes": p["boxes"]} for _, p in parts]
